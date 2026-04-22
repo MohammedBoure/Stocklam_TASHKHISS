@@ -20,7 +20,7 @@ from reportlab.lib.units import cm
 from .dialogs import PurchaseOrderDialog
 from .reception_tab import ReceptionTab
 from .reception_history_tab import ReceptionHistoryTab
-from .credit_note_tab import CreditNoteTab 
+from .avoir import CreditNoteTab
 from .reclamation_tab import ReclamationTab 
 from ui.widgets.procurement.po_list_view import PurchaseOrderListView
 

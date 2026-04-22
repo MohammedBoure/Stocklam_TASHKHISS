@@ -384,12 +384,14 @@ class InventoryBatchManager:
                             (Product_ID, Location_ID, Lot_Number, Expiry_Date, Quantity_Initial, 
                             Quantity_Current, PO_ID, BR_ID, Status, Internal_Barcode, 
                             Unit_Price_Received, Tax_Rate_Percent, Discount_Percent, Created_At)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, NOW())
+                            VALUES (%s, %s, %s, %s, 0, %s, %s, %s, 'Available', %s, %s, %s, %s, NOW())
                         """
+                        # لاحظ أننا وضعنا 0 مباشرة في الـ VALUES لـ Quantity_Initial
+                        # ولذلك حذفنا المتغير qty الأول من مصفوفة params ليتوافق العدد
                         params = (
                             original['Product_ID'], new_location_id, original['Lot_Number'], 
-                            original['Expiry_Date'], qty, qty, original['PO_ID'], 
-                            original['BR_ID'], barcode, # نفس الباركود
+                            original['Expiry_Date'], qty, original['PO_ID'], 
+                            original['BR_ID'], barcode, 
                             original['Unit_Price_Received'], original['Tax_Rate_Percent'], original['Discount_Percent']
                         )
                         cursor.execute(insert_query, params)

@@ -114,7 +114,7 @@ class ReceptionLogManager:
                 query = """
                     SELECT Quantity_Initial, Unit_Price_Received, Tax_Rate_Percent, Discount_Percent
                     FROM Inventory_Batches 
-                    WHERE BR_ID = %s
+                    WHERE BR_ID = %s AND Quantity_Initial > 0
                 """
                 cursor.execute(query, (br_id,))
                 batches = cursor.fetchall()
@@ -518,18 +518,13 @@ class ReceptionLogManager:
 
                 query_batches = """
                     SELECT 
-                        b.*, 
-                        p.Product_Name, 
-                        p.Stock_Unit, 
-                        p.Ordering_Unit,
-                        l.Location_Name,
-                        m.Manuf_Name AS Brand_Name,
-                        b.Reception_Note
+                        b.*, p.Product_Name, p.Stock_Unit, p.Ordering_Unit,
+                        l.Location_Name, m.Manuf_Name AS Brand_Name, b.Reception_Note
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
                     LEFT JOIN Locations l ON b.Location_ID = l.Location_ID
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID 
-                    WHERE b.BR_ID = %s
+                    WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
                 """
                 cursor.execute(query_batches, (br_id,))
                 batches = cursor.fetchall()
@@ -552,7 +547,7 @@ class ReceptionLogManager:
                         b.Unit_Price_Received, b.Tax_Rate_Percent, b.Discount_Percent
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
-                    WHERE b.BR_ID = %s
+                    WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
                 """
                 cursor.execute(query, (br_id,))
                 return cursor.fetchall()
@@ -606,7 +601,7 @@ class ReceptionLogManager:
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
                     LEFT JOIN Locations l ON b.Location_ID = l.Location_ID
-                    WHERE b.BR_ID = %s
+                    WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
                 """
                 cursor.execute(query_batches, (br_id,))
                 batches = cursor.fetchall()
@@ -1058,3 +1053,54 @@ class ReceptionLogManager:
         except Exception as e:
             logging.error(f"Error updating batch note: {e}")
             return False
+    
+    def get_reception_with_batches_by_ref(self, ref):
+        """
+        البحث عن وصل الاستلام باستخدام رقم الفاتورة أو رقم الـ BL
+        وجلب جميع المنتجات (الحصص) المرتبطة بهذا الوصل.
+        """
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                
+                # 1. جلب المعلومات العامة للوصل (Header)
+                query_header = """
+                    SELECT * FROM Reception_Log 
+                    WHERE Supplier_Invoice_Ref = %s OR Supplier_BL_Ref = %s
+                    LIMIT 1
+                """
+                cursor.execute(query_header, (ref, ref))
+                header = cursor.fetchone()
+                
+                if not header:
+                    return None  # لم يتم العثور على الوصل
+                    
+                br_id = header['BR_ID']
+                
+                query_batches = """
+                    SELECT 
+                        b.Batch_ID, b.Product_ID, b.Lot_Number, b.Expiry_Date, 
+                        b.Quantity_Current, b.Unit_Price_Received, b.Internal_Barcode,
+                        p.Product_Name, p.Barcode
+                    FROM Inventory_Batches b
+                    JOIN Products_Master p ON b.Product_ID = p.Product_ID
+                    WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
+                """
+                cursor.execute(query_batches, (br_id,))
+                batches = cursor.fetchall()
+                
+                return {
+                    'Header': header,
+                    'Batches': batches
+                }
+                
+        except Exception as e:
+            import logging
+            logging.error(f"Erreur get_reception_with_batches_by_ref: {e}")
+            raise e
+    def get_reception_by_id(self, br_id):
+        """جلب بيانات رأس وصل استلام محدد بواسطة معرفه"""
+        with self.db.get_db_connection() as conn:
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM Reception_Log WHERE BR_ID = %s", (br_id,))
+            return cursor.fetchone()

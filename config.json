@@ -18,7 +18,7 @@
     "flask_env": "development",
     "secret_key": "change_me_key",
     "max_content_length": 16777216,
-    "selected_printer": "Xprinter XP-TT424B",
+    "selected_printer": "XP-80C (copy 1)",
     "label_width": 40,
     "label_height": 20,
     "gap": 3,

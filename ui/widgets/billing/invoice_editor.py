@@ -234,8 +234,10 @@ class InvoiceEditorWidget(QWidget):
         self.load_partners() #
         
         if transfer_id:
-            self.lbl_title.setText(f"MODIFICATION TRANSACTION N° {transfer_id}")
-            self.load_transfer_data(transfer_id) #
+            # التعديل هنا: عرض المعرف المنسق في العنوان
+            formatted_ref = self.format_id(transfer_id)
+            self.lbl_title.setText(f"MODIFICATION TRANSACTION N° {formatted_ref}")
+            self.load_transfer_data(transfer_id)
         else:
             self.lbl_title.setText("NOUVELLE TRANSACTION / BL")
             self.inp_date.setDate(QDate.currentDate())
@@ -418,6 +420,11 @@ class InvoiceEditorWidget(QWidget):
                 self.table.removeRow(r)
                 break
         self.calc_totals()
+
+    def format_id(self, raw_id):
+        # إذا لم يتوفر التاريخ، نستخدم السنة الحالية
+        year = self.inp_date.date().toString("yyyy")
+        return f"{year}/{int(raw_id):03d}"
 
     def calc_totals(self):
         """حساب المجاميع مع حماية ضد NoneType"""

@@ -117,6 +117,15 @@ class InvoicesListWidget(QWidget):
         
         layout.addWidget(self.table)
 
+    def format_id(self, raw_id, date_str):
+        """تحويل ID الرقمي إلى تنسيق YYYY/NNN"""
+        try:
+            # استخراج السنة من تاريخ المعاملة (YYYY-MM-DD ...)
+            year = date_str.split('-')[0] if date_str else str(datetime.now().year)
+            return f"{year}/{int(raw_id):03d}"
+        except:
+            return str(raw_id)
+
     # =========================================================================
     # Logic & Handlers
     # =========================================================================
@@ -131,8 +140,12 @@ class InvoicesListWidget(QWidget):
         row = self.table.currentRow()
         if row >= 0:
             item = self.table.item(row, 0)
-            if item: return int(item.text())
+            if item: 
+                # نأخذ الـ ID الأصلي المخزن في UserRole
+                return item.data(Qt.UserRole)
         return None
+    
+    
 
     def on_edit_clicked(self):
         tid = self.get_selected_id()
@@ -187,13 +200,13 @@ class InvoicesListWidget(QWidget):
             transfers = self.manager.external_transfers.get_transfers_filtered(start, end, p_id, None)
             for row, t in enumerate(transfers):
                 self.table.insertRow(row)
-                self.table.setItem(row, 0, QTableWidgetItem(str(t['Transfer_ID'])))
-                self.table.setItem(row, 1, QTableWidgetItem(str(t.get('Transaction_Date', '')).split('.')[0]))
-                self.table.setItem(row, 2, QTableWidgetItem(t.get('Partner_Name', '-')))
                 
-                amt_item = QTableWidgetItem(f"{float(t.get('Total_Amount', 0)):,.2f}")
-                amt_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                self.table.setItem(row, 3, amt_item)
+                # التعديل هنا: استخدام التنسيق الجديد للعرض
+                formatted_ref = self.format_id(t['Transfer_ID'], str(t.get('Transaction_Date', '')))
+                id_item = QTableWidgetItem(formatted_ref)
+                id_item.setData(Qt.UserRole, t['Transfer_ID']) # حفظ الـ ID الحقيقي في الـ Data للعمليات البرمجية
+                
+                self.table.setItem(row, 0, id_item)
         
         self.on_selection_changed()
 
@@ -207,7 +220,7 @@ class InvoicesListWidget(QWidget):
     # =========================================================================
     def export_transfer_to_pdf(self, transfer_id):
         """
-        توليد ملف PDF احترافي مع معالجة ذكية للمسارات في جذر المشروع.
+        توليد ملف PDF احترافي مع ترقيم بنظام (السنة/الرقم) YYYY/NNN
         """
         print("\n" + "🚀" * 10 + " PDF DEBUG START " + "🚀" * 10)
         
@@ -215,48 +228,28 @@ class InvoicesListWidget(QWidget):
             QMessageBox.warning(self, "Error", "The 'reportlab' library is missing.")
             return
 
-        # 1. تحديد مسار جذر المشروع بدقة (Project Root)
-        # بما أنك تشغل البرنامج من main.py، فإن cwd هو المجلد الرئيسي
+        # 1. تحديد المسارات وتحميل الإعدادات
         cwd = os.getcwd()
         settings_path = os.path.join(cwd, "config.json")
-
-        # تتبع مسار ملف الإعدادات
-        print(f"[*] Current Working Directory: {cwd}")
-        print(f"[*] Target Settings Path: {settings_path}")
-
-        if not os.path.exists(settings_path):
-            # محاولة أخيرة: الصعود للأعلى من موقع الملف الحالي
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            settings_path = os.path.abspath(os.path.join(base_dir, "..", "..", "..", "pdf_settings.json"))
-            print(f"[*] Fallback Path (Up 3 levels): {settings_path}")
-
-        # 2. تحميل الإعدادات من JSON
+        
         try:
             if not os.path.exists(settings_path):
-                raise FileNotFoundError(f"Settings file NOT FOUND at: {settings_path}")
-            
+                # محاولة البحث عن الملف في المجلد الأب إذا لم يوجد في cwd
+                base_dir = os.path.dirname(os.path.abspath(__file__))
+                settings_path = os.path.abspath(os.path.join(base_dir, "..", "..", "..", "pdf_settings.json"))
+
             with open(settings_path, 'r', encoding='utf-8') as f:
                 settings = json.load(f)
-            print("[+] Settings loaded successfully from JSON.")
         except Exception as e:
-            print(f"[!] CRITICAL ERROR: {e}")
             QMessageBox.critical(self, "Error", f"Configuration error: {str(e)}")
             return
 
-        # 3. التحقق من مسار الشعار (Logo)
         logo_path = settings.get('banner_path', '')
-        print(f"[*] Logo path from JSON: {logo_path}")
-        
         if not os.path.exists(logo_path):
-            # محاولة تصحيح مسار الشعار إذا كان نسبياً
             potential_logo = os.path.join(cwd, "ui", "logo2.png")
-            if os.path.exists(potential_logo):
-                logo_path = potential_logo
-                print(f"[!] Logo not found in JSON path, using: {logo_path}")
-            else:
-                print(f"[!] WARNING: Logo file still not found!")
+            if os.path.exists(potential_logo): logo_path = potential_logo
 
-        # 4. جلب البيانات من مدير البيانات (Manager)
+        # 2. جلب البيانات من قاعدة البيانات
         try:
             mgr = self.manager.external_transfers
             header_data = mgr.get_transfer_by_id(transfer_id)
@@ -270,18 +263,31 @@ class InvoicesListWidget(QWidget):
 
             details_data = mgr.get_transfer_details(transfer_id)
             partner_info = self.manager.partners.get_partner_by_id(header_data['Partner_ID'])
-            print("[+] Database records retrieved successfully.")
         except Exception as e:
-            print(f"[!] DB ERROR: {e}")
+            QMessageBox.critical(self, "DB Error", str(e))
             return
 
-        # 5. حوار حفظ الملف
+        # --- [تطبيق منطق الترقيم الجديد YYYY/000] ---
+        # استخراج السنة من تاريخ المعاملة
+        raw_date = str(header_data.get('Transaction_Date', ''))
+        try:
+            year_val = raw_date.split('-')[0] if '-' in raw_date else str(datetime.now().year)
+            # تنسيق الرقم بـ 3 خانات (أو أكثر إذا لزم الأمر)
+            formatted_ref = f"{year_val}/{int(transfer_id):03d}"
+        except:
+            formatted_ref = str(transfer_id)
+        # --------------------------------------------
+
+        # 3. حوار حفظ الملف (مع معالجة اسم الملف ليقبل الحفظ)
         partner_clean = str(header_data.get('Partner_Name', 'Client')).replace(" ", "_")
-        default_name = f"{settings.get('doc_title', 'BL')}_{partner_clean}_{transfer_id}.pdf"
+        # في اسم الملف نستبدل / بـ - لأن أنظمة التشغيل لا تقبل / في أسماء الملفات
+        safe_ref_for_filename = formatted_ref.replace("/", "-")
+        default_name = f"{settings.get('doc_title', 'BL')}_{partner_clean}_{safe_ref_for_filename}.pdf"
+        
         path, _ = QFileDialog.getSaveFileName(self, "Enregistrer PDF", default_name, "PDF Files (*.pdf)")
         if not path: return
 
-        # 6. بناء المستند (ReportLab)
+        # 4. بناء المستند (ReportLab)
         try:
             PAGE_WIDTH, PAGE_HEIGHT = A4
             primary_color = colors.HexColor(settings.get('theme_color', '#0b666a'))
@@ -297,31 +303,25 @@ class InvoicesListWidget(QWidget):
 
             def draw_header_compact(canvas, doc):
                 canvas.saveState()
-                
-                # جلب القيم من JSON
                 img_x = settings.get('banner_img_x_cm', 0.0) * cm
                 img_w = settings.get('banner_img_w_cm', 21.0) * cm
                 img_h = settings.get('banner_img_h_cm', 4.8) * cm
-                # إضافة إزاحة بسيطة للأسفل (مثلاً 0.2 سم) لتجنب حواف الصفحة
                 y_offset = settings.get('banner_img_y_cm', 0.2) * cm
                 img_y = PAGE_HEIGHT - img_h - y_offset
                 
                 if os.path.exists(logo_path):
-                    try:
-                        # حذف mask='auto' لحل مشكلة الشفافية
-                        canvas.drawImage(logo_path, img_x, img_y, width=img_w, height=img_h)
-                        print(f"DEBUG: Image drawn at Y={img_y}")
-                    except Exception as e:
-                        print(f"DEBUG ERROR: Failed to draw image: {e}")
+                    canvas.drawImage(logo_path, img_x, img_y, width=img_w, height=img_h)
                 else:
                     canvas.setStrokeColor(colors.red)
                     canvas.rect(img_x, img_y, img_w, img_h, stroke=1)
-                
                 canvas.restoreState()
-            # --- محتوى المعلومات (Bank & Partner) ---
+
+            # محتوى الترويسة (المعلومات البنكية والزبون)
             current_time = datetime.now().strftime('%d/%m/%Y %H:%M')
+            
+            # استخدام formatted_ref الجديد هنا ليظهر في ملف الـ PDF
             left_text = (
-                f"<font size=14 color='{settings.get('theme_color')}'><b>{settings.get('doc_title')} N°: {transfer_id}</b></font><br/><br/>"
+                f"<font size=14 color='{settings.get('theme_color')}'><b>{settings.get('doc_title')} N°: {formatted_ref}</b></font><br/><br/>"
                 f"<b>Banque :</b> {settings.get('bank_name', 'N/A')}<br/>"
                 f"<b>N° Compte :</b> {settings.get('bank_acc', 'N/A')}<br/>"
                 f"<font size=9>Date d'édition : {current_time}</font>"
@@ -343,7 +343,7 @@ class InvoicesListWidget(QWidget):
             elements.append(info_table)
             elements.append(Spacer(1, 0.8 * cm))
 
-            # --- جدول المنتجات ---
+            # جدول المنتجات
             table_data = [["Désignation Produit", "Qté", "Observation"]]
             grand_total = 0.0
 
@@ -354,12 +354,11 @@ class InvoicesListWidget(QWidget):
                 line_val = (qty * price) if is_billable else 0.0
                 grand_total += line_val
 
-                obs = f"Valeur: {line_val:,.2f} DA" if is_billable else "<font color='red'>Gratuit/Don</font>"
+                obs = f"{line_val:,.2f} DA" if is_billable else "<font color='red'>Gratuit</font>"
                 p_info = f"<b>{item.get('Product_Name', '-')}</b><br/><font size=8 color='grey'>Lot: {item.get('Lot_Number','-')}</font>"
                 
                 table_data.append([Paragraph(p_info, styles["Normal"]), f"{qty:,.0f}", Paragraph(obs, styles["Normal"])])
 
-            # سطر المجموع النهائي
             table_data.append([Paragraph("<b>MONTANT TOTAL À PAYER</b>", styles["Normal"]), "", f"{grand_total:,.2f} DA"])
 
             items_table = Table(table_data, colWidths=[11.0*cm, 2.0*cm, 6.0*cm])
@@ -375,7 +374,7 @@ class InvoicesListWidget(QWidget):
             elements.append(items_table)
             elements.append(Spacer(1, 1.5 * cm))
 
-            # --- التذييل (Signatures) ---
+            # التوقيعات
             f_left = settings.get('footer_left_label', 'Responsable')
             f_right = settings.get('footer_right_label', 'Accusé Client')
             
@@ -384,16 +383,13 @@ class InvoicesListWidget(QWidget):
             footer.setStyle(TableStyle([('VALIGN', (0,0), (-1,-1), 'TOP'), ('LEFTPADDING', (1,0), (1,-1), 40)]))
             elements.append(footer)
 
-            # إنشاء الملف الفعلي
             doc.build(elements, onFirstPage=draw_header_compact, onLaterPages=draw_header_compact)
-            print(f"[+] PDF successfully created: {path}")
 
-            # فتح الملف
+            # فتح الملف تلقائياً
             if os.name == 'nt': os.startfile(path)
             else: os.system(f'xdg-open "{path}"')
                 
         except Exception as e:
-            print(f"[!] GENERATION ERROR: {e}")
-            QMessageBox.critical(self, "Erreur", f"Build failed: {str(e)}")
+            QMessageBox.critical(self, "Erreur PDF", f"Build failed: {str(e)}")
         
         print("="*50 + " DEBUG END " + "="*50)

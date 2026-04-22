@@ -9,18 +9,16 @@ import hashlib
 # 1. PERMISSIONS DEFINITION (Granular Control)
 # =============================================================================
 _ALL_PERMISSIONS = [
-    # --- القائمة الجانبية (Navigation) ---
     "nav_dashboard", 
     "nav_data", 
     "nav_procurement", 
     "nav_inventory",
     "nav_finance", 
     "nav_services", 
-    "nav_history",     # واجهة التتبع المستقلة
+    "nav_history",    
     "nav_settings",
     "nav_market",
 
-    # --- تبويبات لوحة القيادة (Dashboard) ---
     "tab_dash_overview", 
     "tab_dash_reception", 
     "tab_dash_consumption", 
@@ -493,14 +491,13 @@ class SchemaInitializerMixin:
     """Mixin that provides _initialize_schema() to the Database class."""
 
     def _create_default_admin(self, cursor):
-        """إنشاء حساب المسؤول الافتراضي أو تحديث صلاحياته لتشمل المفاتيح الجديدة"""
         cursor.execute("SELECT User_ID FROM Users WHERE Username = 'admin'")
         admin_exists = cursor.fetchone()
         
-        # تشفير كلمة المرور admin123
-        import hashlib
-        hashed_pw = hashlib.sha256("admin123".encode('utf-8')).hexdigest()
-        perms_json = json.dumps(_ALL_PERMISSIONS)
+        perms_dict = {perm: True for perm in _ALL_PERMISSIONS}
+        perms_json = json.dumps(perms_dict)
+        
+        plain_pw = "admin123"
         
         if not admin_exists:
             logging.info("Creating default Admin account...")
@@ -508,13 +505,12 @@ class SchemaInitializerMixin:
                 INSERT INTO Users (Username, Password, Role, Full_Name, Permissions)
                 VALUES (%s, %s, %s, %s, %s)
             """
-            cursor.execute(query, ('admin', hashed_pw, 'Admin', 'Administrateur Système', perms_json))
+            cursor.execute(query, ('admin', plain_pw, 'Admin', 'Administrateur Système', perms_json))
         else:
-            # تحديث الصلاحيات للأدمن الموجود لضمان ظهور الواجهات الجديدة بعد التعديل
             logging.info("Updating Admin permissions to include new modules...")
             query = "UPDATE Users SET Permissions = %s WHERE Username = 'admin'"
             cursor.execute(query, (perms_json,))
-
+            
     def _initialize_schema(self):
         try:
             with self.get_db_connection() as conn:

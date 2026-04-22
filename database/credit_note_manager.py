@@ -517,3 +517,5 @@ class CreditNoteManager:
         except Exception as e:
             logging.error(f"Error fetching credit notes by date: {e}")
             return []
+
+    
