@@ -298,7 +298,7 @@ class MockInventoryCountsManager:
                 return True
         return False
 
-    def apply_session(self, session_id, user_id=None, allow_unknown=False, uncounted_action="ignore"):
+    def apply_session(self, session_id, user_id=None, allow_unknown=False, uncounted_action="ignore", conflict_resolutions=None):
         for s in self.sessions:
             if s["Session_ID"] == session_id:
                 s["Status"] = "Applied"
