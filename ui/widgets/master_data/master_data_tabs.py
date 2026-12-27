@@ -8,6 +8,7 @@ from .manufacturers_tab import ManufacturersTab
 from .locations_tab import LocationsTab
 from .automates_tab import AutomatesTab
 from .waste_reasons_tab import WasteReasonsTab
+from .exit_locations_tab import ExitLocationsTab
 from .product_families_tab import ProductFamiliesTab
 from .packaging_units_tab import PackagingUnitsTab
 from .external_partners_tab import ExternalPartnersTab 
@@ -31,6 +32,7 @@ class MasterDataTabs(QWidget):
         self.tab_locations = LocationsTab(self.data_manager.locations)
         self.tab_automates = AutomatesTab(self.data_manager.automates, self.data_manager.locations)
         self.tab_waste = WasteReasonsTab(self.data_manager.waste_reasons)
+        self.tab_exit_locations = ExitLocationsTab(self.data_manager.exit_locations)
         self.tab_partners = ExternalPartnersTab(self.data_manager.partners) 
 
 

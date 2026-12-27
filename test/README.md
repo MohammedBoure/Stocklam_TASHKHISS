@@ -10,6 +10,7 @@ Automated unit and integration tests for StockLam / MODERNSTOCK / TASHKHISS.
 - `test_billing_unit_price_ttc.py`: Tests for TTC unit price calculations in billing transfers.
 - `test_branding.py`: Tests for brand registry, aliases, `tashkhiss` assets, PyInstaller brand resolution, and branded UI metadata.
 - `test_environment_setup.py`: Tests for database environment safety guards and logging setup.
+- `test_exit_locations.py`: Tests for exit locations CRUD, mandatory consumption/waste validation, traceability display, and movement log persistence.
 - `test_inventory_count_manager.py`: Tests for physical inventory count manager logic.
 - `test_inventory_count_ui.py`: Tests for physical inventory count UI dialogs and interactions.
 - `test_inventory_mobile_api.py`: Tests for mobile inventory REST API endpoints and discovery.

@@ -36,6 +36,7 @@ _ALL_PERMISSIONS = [
     "tab_data_automates",
     "tab_data_locations",
     "tab_data_waste_reasons",
+    "tab_data_exit_locations",
 
     # --- تبويبات المشتريات (Procurement) ---
     "tab_proc_po",
@@ -214,6 +215,13 @@ SCHEMA_QUERIES = [
     """CREATE TABLE IF NOT EXISTS Waste_Reasons (
         Reason_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Reason_Name VARCHAR(100) NOT NULL,
+        Is_Active BOOLEAN DEFAULT TRUE
+    );""",
+
+    """CREATE TABLE IF NOT EXISTS Exit_Locations (
+        Exit_Location_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        Location_Name VARCHAR(150) NOT NULL UNIQUE,
+        Description VARCHAR(255) NULL,
         Is_Active BOOLEAN DEFAULT TRUE
     );""",
 
@@ -476,6 +484,7 @@ SCHEMA_QUERIES = [
             'External_Transfer', 'Transfer_Return', 'Return_To_Supplier', 'Sale'
         ) NOT NULL,
         Reason_ID INT UNSIGNED NULL,
+        Exit_Location_ID INT UNSIGNED NULL,
         Qty_Change DECIMAL(10, 2) NOT NULL,
         Unit_Used VARCHAR(50) NOT NULL,
         Notes TEXT NULL,
@@ -484,8 +493,12 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Batch_ID) REFERENCES Inventory_Batches(Batch_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Container_ID) REFERENCES Active_Containers(Container_ID) ON UPDATE CASCADE,
-        FOREIGN KEY (Reason_ID) REFERENCES Waste_Reasons(Reason_ID) ON DELETE SET NULL ON UPDATE CASCADE
+        FOREIGN KEY (Reason_ID) REFERENCES Waste_Reasons(Reason_ID) ON DELETE SET NULL ON UPDATE CASCADE,
+        FOREIGN KEY (Exit_Location_ID) REFERENCES Exit_Locations(Exit_Location_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
+
+    """ALTER TABLE Stock_Movement_Log ADD COLUMN Exit_Location_ID INT UNSIGNED NULL;""",
+    """ALTER TABLE Stock_Movement_Log ADD CONSTRAINT fk_sml_exit_location FOREIGN KEY (Exit_Location_ID) REFERENCES Exit_Locations(Exit_Location_ID) ON DELETE SET NULL ON UPDATE CASCADE;""",
 
     """CREATE TABLE IF NOT EXISTS Supplier_Credit_Notes (
         Credit_Note_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

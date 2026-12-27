@@ -206,6 +206,29 @@ class LocationItem {
   final String fullPath;
 }
 
+class ExitLocationItem {
+  const ExitLocationItem({
+    required this.exitLocationId,
+    required this.locationName,
+    this.description,
+    this.isActive = true,
+  });
+
+  factory ExitLocationItem.fromJson(Map<String, dynamic> json) {
+    return ExitLocationItem(
+      exitLocationId: (json['Exit_Location_ID'] as num?)?.toInt() ?? 0,
+      locationName: json['Location_Name'] as String? ?? 'Lieu de sortie',
+      description: json['Description'] as String?,
+      isActive: json['Is_Active'] as bool? ?? true,
+    );
+  }
+
+  final int exitLocationId;
+  final String locationName;
+  final String? description;
+  final bool isActive;
+}
+
 class FefoViolationData {
   const FefoViolationData({
     required this.message,
@@ -244,6 +267,8 @@ class BulkDispatchItem {
     required this.locationName,
     this.targetLocationId,
     this.targetLocationName,
+    this.exitLocationId,
+    this.exitLocationName,
     this.notes,
     this.isRecommended = false,
     this.allowFefoOverride = false,
@@ -262,6 +287,8 @@ class BulkDispatchItem {
   String locationName;
   int? targetLocationId;
   String? targetLocationName;
+  int? exitLocationId;
+  String? exitLocationName;
   String? notes;
   bool isRecommended;
   bool allowFefoOverride;
@@ -286,6 +313,7 @@ class BulkDispatchItem {
         'product_id': productId,
         'qty': qty,
         if (targetLocationId != null) 'target_location_id': targetLocationId,
+        if (exitLocationId != null) 'exit_location_id': exitLocationId,
         if (notes != null && notes!.isNotEmpty) 'notes': notes,
         'allow_fefo_override': allowFefoOverride,
       };

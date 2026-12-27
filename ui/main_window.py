@@ -535,6 +535,8 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.tab_locations, "Emplacements")
             if hasattr(self.data_manager, 'waste_reasons') and self.has_permission("tab_data_waste_reasons"): 
                 widget.tabs.addTab(widget.tab_waste, "Motifs Rebut")
+            if hasattr(self.data_manager, 'exit_locations') and self.has_permission("tab_data_exit_locations"):
+                widget.tabs.addTab(widget.tab_exit_locations, "Lieux de Sortie")
 
         # --- 2. Procurement (Achats) ---
         elif page_id == 2:

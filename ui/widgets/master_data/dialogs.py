@@ -756,6 +756,59 @@ class WasteReasonDialog(BaseDialog):
 
 
 # ---------------------------------------------------------
+# 6b. Exit Location Dialog
+# ---------------------------------------------------------
+class ExitLocationDialog(BaseDialog):
+    def __init__(self, parent=None, data=None):
+        title = "Modifier le Lieu de Sortie" if data else "Nouveau Lieu de Sortie"
+        super().__init__(title, parent)
+        self.resize(440, 210)
+        self.data = data
+        self.init_ui()
+
+    def init_ui(self):
+        layout = QFormLayout(self.form_widget)
+        layout.setSpacing(12)
+
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("Ex : Paillasse Biochimie, Hématologie, Urgences...")
+        self.name_input.setMinimumHeight(34)
+
+        self.desc_input = QLineEdit()
+        self.desc_input.setPlaceholderText("Description ou service (optionnel)")
+        self.desc_input.setMinimumHeight(34)
+
+        self.is_active_chk = QCheckBox("Actif")
+        self.is_active_chk.setChecked(True)
+
+        layout.addRow("Nom du Lieu * :", self.name_input)
+        layout.addRow("Description :", self.desc_input)
+        layout.addRow("", self.is_active_chk)
+
+        if self.data:
+            self.name_input.setText(self.data.get('Location_Name', '') or '')
+            self.desc_input.setText(self.data.get('Description', '') or '')
+            self.is_active_chk.setChecked(bool(self.data.get('Is_Active', True)))
+
+    def accept(self):
+        if not self.name_input.text().strip():
+            QMessageBox.warning(self, "Champ requis", "Le nom du lieu de sortie est obligatoire.")
+            self.name_input.setFocus()
+            return
+        super().accept()
+
+    def get_data(self):
+        name = self.name_input.text().strip()
+        if not name:
+            return None
+        return {
+            "Location_Name": name,
+            "Description": self.desc_input.text().strip() or None,
+            "Is_Active": self.is_active_chk.isChecked(),
+        }
+
+
+# ---------------------------------------------------------
 # 7. Product Family Dialog
 # ---------------------------------------------------------
 class ProductFamilyDialog(BaseDialog):

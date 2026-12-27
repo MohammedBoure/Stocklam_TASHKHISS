@@ -306,12 +306,17 @@ class DispatchTab(QWidget):
         self.manager = manager
         self.all_inventory_pool = [] 
         self.search_map = {} 
+        self.exit_locations = []
         
         self.scan_timer = QTimer()
         self.scan_timer.setSingleShot(True)
         self.scan_timer.timeout.connect(self.process_scan_buffer)
 
         self.init_ui()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._load_exit_locations()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -351,9 +356,44 @@ class DispatchTab(QWidget):
         scan_layout.addWidget(self.barcode_input)
         layout.addWidget(scan_group)
 
+        # --- Exit Location Default Bar (Consommation) ---
+        exit_bar = QFrame()
+        exit_bar.setObjectName("dispatch_exit_location_bar")
+        exit_bar.setStyleSheet(
+            "QFrame#dispatch_exit_location_bar { background-color: #F8FAFC; "
+            "border: 1px solid #CBD5E1; border-radius: 6px; }"
+        )
+        exit_bar_layout = QHBoxLayout(exit_bar)
+        exit_bar_layout.setContentsMargins(10, 6, 10, 6)
+        exit_bar_layout.setSpacing(8)
+
+        lbl_exit = QLabel("Lieu de Sortie (Consommation) * :")
+        lbl_exit.setStyleSheet("font-weight: 600; color: #334155;")
+
+        self.combo_default_exit_loc = QComboBox()
+        self.combo_default_exit_loc.setObjectName("dispatch_default_exit_combo")
+        self.combo_default_exit_loc.setMinimumWidth(240)
+        self.combo_default_exit_loc.setMinimumHeight(34)
+
+        self.btn_apply_exit_all = QPushButton("Appliquer à toutes les lignes")
+        self.btn_apply_exit_all.setObjectName("dispatch_apply_exit_btn")
+        self.btn_apply_exit_all.setMinimumHeight(34)
+        self.btn_apply_exit_all.setCursor(Qt.PointingHandCursor)
+        self.btn_apply_exit_all.setStyleSheet(
+            "QPushButton#dispatch_apply_exit_btn { background-color: #FFFFFF; color: #334155; "
+            "border: 1px solid #CBD5E1; border-radius: 6px; padding: 0 12px; font-weight: 600; }"
+            "QPushButton#dispatch_apply_exit_btn:hover { background-color: #F1F5F9; border-color: #94A3B8; }"
+        )
+        self.btn_apply_exit_all.clicked.connect(self.apply_default_exit_location_to_all)
+
+        exit_bar_layout.addWidget(lbl_exit)
+        exit_bar_layout.addWidget(self.combo_default_exit_loc, 1)
+        exit_bar_layout.addWidget(self.btn_apply_exit_all)
+        layout.addWidget(exit_bar)
+
         # --- Table ---
         self.table = QTableWidget()
-        cols = ["Produit", "N° Lot", "Source (Lieu Actuel)", "Destination", "Qté", "Suppr."]
+        cols = ["Produit", "N° Lot", "Source (Lieu Actuel)", "Destination (Transfert)", "Lieu de Sortie", "Qté", "Suppr."]
         self.table.setColumnCount(len(cols))
         self.table.setHorizontalHeaderLabels(cols)
         
@@ -361,8 +401,8 @@ class DispatchTab(QWidget):
         header.setSectionResizeMode(QHeaderView.Stretch)
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         
         self.table.verticalHeader().setDefaultSectionSize(50)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -409,8 +449,53 @@ class DispatchTab(QWidget):
 
         self.load_inventory_data()
 
+    def _populate_exit_location_combo(self, combo, selected_id=None):
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("-- Sélectionner --", None)
+        for loc in self.exit_locations:
+            combo.addItem(loc.get('Location_Name', ''), loc.get('Exit_Location_ID'))
+        if selected_id is not None:
+            idx = combo.findData(selected_id)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+        combo.blockSignals(False)
+
+    def _load_exit_locations(self):
+        try:
+            if hasattr(self.manager, 'exit_locations'):
+                self.exit_locations = self.manager.exit_locations.get_all_exit_locations(include_inactive=False)
+            else:
+                self.exit_locations = []
+        except Exception as e:
+            logging.error(f"DispatchTab: Erreur exit_locations load: {e}")
+            self.exit_locations = []
+
+        if hasattr(self, 'combo_default_exit_loc'):
+            current_default = self.combo_default_exit_loc.currentData()
+            self._populate_exit_location_combo(self.combo_default_exit_loc, current_default)
+
+        if hasattr(self, 'table'):
+            for r in range(self.table.rowCount()):
+                cb_exit = self.table.cellWidget(r, 4)
+                if isinstance(cb_exit, QComboBox):
+                    self._populate_exit_location_combo(cb_exit, cb_exit.currentData())
+
+    def apply_default_exit_location_to_all(self):
+        default_id = self.combo_default_exit_loc.currentData()
+        if default_id is None:
+            QMessageBox.warning(self, "Lieu de sortie", "Veuillez d'abord sélectionner un lieu de sortie.")
+            return
+        for r in range(self.table.rowCount()):
+            cb_exit = self.table.cellWidget(r, 4)
+            if isinstance(cb_exit, QComboBox):
+                idx = cb_exit.findData(default_id)
+                if idx >= 0:
+                    cb_exit.setCurrentIndex(idx)
+
     def load_inventory_data(self):
         try:
+            self._load_exit_locations()
             self.all_inventory_pool = self.manager.batches.get_all_batches_with_details()
             
             suggestions = []
@@ -511,24 +596,29 @@ class DispatchTab(QWidget):
         
         self.table.setCellWidget(row, 2, cb_source)
 
-        # 3. Dest
+        # 3. Dest (Transfert)
         dest_picker = LocationTreeComboBox(self.manager.locations)
-        dest_picker.setPlaceholderText("📍 Destination...")
+        dest_picker.setPlaceholderText("Destination transfert...")
         self.table.setCellWidget(row, 3, dest_picker)
 
-        # 4. Qty
+        # 4. Lieu de Sortie (Consommation)
+        cb_exit = QComboBox()
+        self._populate_exit_location_combo(cb_exit, self.combo_default_exit_loc.currentData())
+        self.table.setCellWidget(row, 4, cb_exit)
+
+        # 5. Qty
         qty_input = NumericSpinBox()
         qty_input.setMinimumHeight(35)
         qty_input.lineEdit().setAlignment(Qt.AlignCenter)
         qty_input.lineEdit().returnPressed.connect(self.barcode_input.setFocus)
-        self.table.setCellWidget(row, 4, qty_input)
+        self.table.setCellWidget(row, 5, qty_input)
 
-        # 5. Delete
+        # 6. Delete
         btn_del = QPushButton("✕")
         btn_del.setCursor(Qt.PointingHandCursor)
         btn_del.setStyleSheet("color: #e74c3c; font-weight: bold; border: none; font-size: 18px; background: transparent;")
         btn_del.clicked.connect(self.remove_clicked_row) # Updated connection
-        self.table.setCellWidget(row, 5, btn_del)
+        self.table.setCellWidget(row, 6, btn_del)
         
 
         def update_row_context(index):
@@ -716,24 +806,35 @@ class DispatchTab(QWidget):
                 errors.append(f"Ligne {r+1}: Lot invalide.")
                 continue
 
-            qty = self.table.cellWidget(r, 4).value()
+            qty = self.table.cellWidget(r, 5).value()
             dest_id = None
+            exit_location_id = None
             if action_type == "transfer":
                 dest_widget = self.table.cellWidget(r, 3)
                 dest_id = dest_widget.get_current_location_id()
                 if not dest_id:
                     errors.append(f"Ligne {r+1} ({batch.get('Product_Name')}): Destination manquante.")
                     continue
+            else:
+                cb_exit = self.table.cellWidget(r, 4)
+                exit_location_id = cb_exit.currentData() if isinstance(cb_exit, QComboBox) else None
+                if not exit_location_id:
+                    errors.append(f"Ligne {r+1} ({batch.get('Product_Name')}): Lieu de sortie manquant.")
+                    continue
             
             rows_to_process.append({
                 'row_idx': r,
                 'batch': batch,
                 'qty': qty,
-                'dest_id': dest_id
+                'dest_id': dest_id,
+                'exit_location_id': exit_location_id,
             })
 
         if errors:
-            QMessageBox.warning(self, "Erreur", "\n".join(errors))
+            msg_prefix = ""
+            if action_type == "consume" and not self.exit_locations:
+                msg_prefix = "Aucun lieu de sortie actif. Ajoutez-en dans Données de Base > Lieux de Sortie.\n\n"
+            QMessageBox.warning(self, "Erreur", msg_prefix + "\n".join(errors))
             return
 
         # تنفيذ العمليات
@@ -741,6 +842,7 @@ class DispatchTab(QWidget):
             batch = item['batch']
             qty = item['qty']
             dest_id = item['dest_id']
+            exit_location_id = item['exit_location_id']
             
             try:
                 final_batch = batch
@@ -767,7 +869,10 @@ class DispatchTab(QWidget):
                 res = False
                 if action_type == "consume":
                     res = self.manager.batches.direct_consume_batch_unit(
-                        final_batch['Batch_ID'], qty, user_id=u_id
+                        final_batch['Batch_ID'],
+                        qty,
+                        user_id=u_id,
+                        exit_location_id=exit_location_id,
                     )
                 else:
                     res = self.manager.batches.transfer_batch_location(

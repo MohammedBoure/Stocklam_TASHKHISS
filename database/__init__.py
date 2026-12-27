@@ -5,6 +5,7 @@ from .supplier_manager import SupplierManager
 from .location_manager import LocationManager
 from .automate_manager import AutomateManager
 from .waste_reason_manager import WasteReasonManager
+from .exit_location_manager import ExitLocationManager
 from .product_manager import ProductManager
 from .product_document_manager import ProductDocumentManager
 from .purchase_order_manager import PurchaseOrderManager
@@ -35,6 +36,7 @@ class LabDataManager:
         self.locations = LocationManager(db_instance)
         self.automates = AutomateManager(db_instance)
         self.waste_reasons = WasteReasonManager(db_instance)
+        self.exit_locations = ExitLocationManager(db_instance)
         self.families = ProductFamilyManager(db_instance)      
         self.packaging_units = PackagingUnitManager(db_instance) 
         

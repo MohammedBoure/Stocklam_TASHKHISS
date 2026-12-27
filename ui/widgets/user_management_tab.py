@@ -39,7 +39,8 @@ SYSTEM_PERMISSIONS = {
             "tab_data_partners": "Partenaires Externes",
             "tab_data_automates": "Automates",
             "tab_data_locations": "Emplacements",
-            "tab_data_waste_reasons": "Motifs Rebut"
+            "tab_data_waste_reasons": "Motifs Rebut",
+            "tab_data_exit_locations": "Lieux de Sortie"
         }
     },
     "3. ACHATS": {

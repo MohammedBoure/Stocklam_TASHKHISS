@@ -57,6 +57,30 @@ class StockMovementLogManager:
                         ) NOT NULL
                     """)
 
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS Exit_Locations (
+                        Exit_Location_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        Location_Name VARCHAR(150) NOT NULL UNIQUE,
+                        Description VARCHAR(255) NULL,
+                        Is_Active BOOLEAN DEFAULT TRUE
+                    )
+                """)
+
+                cursor.execute("SHOW COLUMNS FROM Stock_Movement_Log LIKE 'Exit_Location_ID'")
+                if not cursor.fetchone():
+                    logging.info("Adding Exit_Location_ID column to Stock_Movement_Log...")
+                    cursor.execute("ALTER TABLE Stock_Movement_Log ADD COLUMN Exit_Location_ID INT UNSIGNED NULL;")
+                    try:
+                        cursor.execute("""
+                            ALTER TABLE Stock_Movement_Log
+                            ADD CONSTRAINT fk_sml_exit_location
+                            FOREIGN KEY (Exit_Location_ID) REFERENCES Exit_Locations(Exit_Location_ID)
+                            ON DELETE SET NULL ON UPDATE CASCADE
+                        """)
+                    except mysql.connector.Error as fk_err:
+                        if fk_err.errno not in (1061, 1826):
+                            logging.warning(f"Could not add fk_sml_exit_location: {fk_err}")
+
                 conn.commit()
                 StockMovementLogManager._schema_checked = True
         except Exception as e:
@@ -66,6 +90,7 @@ class StockMovementLogManager:
                     batch_id: Optional[int] = None, container_id: Optional[int] = None,
                     reason_id: Optional[int] = None, notes: Optional[str] = None,
                     user_id: Optional[int] = None,
+                    exit_location_id: Optional[int] = None,
                     external_cursor=None) -> Optional[int]:
         valid_movements = [
             'Purchase_Receive', 'Open_Pack', 'Patient_Test', 'QC_Run',
@@ -77,17 +102,17 @@ class StockMovementLogManager:
             logging.error(f"⚠️ Type de mouvement invalide: {movement_type}")
             return None
 
-        if movement_type == 'Transfer_Return' and not StockMovementLogManager._schema_checked:
+        if (movement_type == 'Transfer_Return' or exit_location_id is not None) and not StockMovementLogManager._schema_checked and external_cursor is None:
             self._ensure_schema()
 
         # 1. إدخال الحركة أولاً
         query_insert = """
             INSERT INTO Stock_Movement_Log
-            (Product_ID, Batch_ID, Container_ID, Movement_Type, Reason_ID,
+            (Product_ID, Batch_ID, Container_ID, Movement_Type, Reason_ID, Exit_Location_ID,
             Qty_Change, Unit_Used, Notes, User_ID, Transaction_Date)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
         """
-        params = (product_id, batch_id, container_id, movement_type, reason_id,
+        params = (product_id, batch_id, container_id, movement_type, reason_id, exit_location_id,
                 qty_change, unit_used, notes, user_id)
 
         conn = None
@@ -147,10 +172,12 @@ class StockMovementLogManager:
                     SELECT
                         sml.*,
                         r.Reason_Name,
+                        el.Location_Name AS Exit_Location_Name,
                         p.Product_Name,
                         COALESCE(u.Full_Name, 'Système') as Operator_Name
                     FROM Stock_Movement_Log sml
                     LEFT JOIN Waste_Reasons r ON sml.Reason_ID = r.Reason_ID
+                    LEFT JOIN Exit_Locations el ON sml.Exit_Location_ID = el.Exit_Location_ID
                     JOIN Products_Master p ON sml.Product_ID = p.Product_ID
                     LEFT JOIN Users u ON sml.User_ID = u.User_ID
                     WHERE sml.{field} = %s
@@ -226,7 +253,8 @@ class StockMovementLogManager:
         movement_type: Optional[str] = None,
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
-        search_text: Optional[str] = None
+        search_text: Optional[str] = None,
+        exit_location_id: Optional[int] = None
     ) -> List[Dict]:
         """
         جلب سجل الحركات مع حساب الرصيد التراكمي الخاص بكل (كود بار/لوت) بشكل مستقل ودعم الترقيم والفلترة السيرفرية.
@@ -247,6 +275,7 @@ class StockMovementLogManager:
                         m.User_ID,
                         m.Product_ID,
                         m.Batch_ID,
+                        m.Exit_Location_ID,
 
                         p.Product_Name,
                         p.Barcode AS Product_Barcode,
@@ -264,6 +293,7 @@ class StockMovementLogManager:
                         ) as Batch_Historical_Stock,
 
                         COALESCE(l.Location_Name, '---') as Location_Name,
+                        el.Location_Name AS Exit_Location_Name,
                         wr.Reason_Name,
                         COALESCE(u.Full_Name, 'Système') as Operator_Name
 
@@ -271,6 +301,7 @@ class StockMovementLogManager:
                     JOIN Products_Master p ON m.Product_ID = p.Product_ID
                     LEFT JOIN Inventory_Batches b ON m.Batch_ID = b.Batch_ID
                     LEFT JOIN Locations l ON b.Location_ID = l.Location_ID
+                    LEFT JOIN Exit_Locations el ON m.Exit_Location_ID = el.Exit_Location_ID
                     LEFT JOIN Waste_Reasons wr ON m.Reason_ID = wr.Reason_ID
                     LEFT JOIN Users u ON m.User_ID = u.User_ID
                     WHERE 1=1
@@ -280,6 +311,8 @@ class StockMovementLogManager:
                     query += " AND m.Product_ID = %s"; params.append(product_id)
                 if movement_type:
                     query += " AND m.Movement_Type = %s"; params.append(movement_type)
+                if exit_location_id:
+                    query += " AND m.Exit_Location_ID = %s"; params.append(exit_location_id)
                 if start_date:
                     query += " AND DATE(m.Transaction_Date) >= %s"; params.append(start_date)
                 if end_date:
@@ -292,9 +325,10 @@ class StockMovementLogManager:
                         LOWER(b.Internal_Barcode) LIKE %s OR
                         LOWER(p.Barcode) LIKE %s OR
                         LOWER(COALESCE(u.Full_Name, '')) LIKE %s OR
+                        LOWER(COALESCE(el.Location_Name, '')) LIKE %s OR
                         LOWER(COALESCE(m.Notes, '')) LIKE %s
                     )"""
-                    params.extend([term, term, term, term, term, term])
+                    params.extend([term, term, term, term, term, term, term])
 
                 query += " ORDER BY m.Transaction_Date DESC, m.Movement_ID DESC LIMIT %s OFFSET %s"
                 params.extend([limit, offset])
@@ -311,7 +345,8 @@ class StockMovementLogManager:
         movement_type: Optional[str] = None,
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
-        search_text: Optional[str] = None
+        search_text: Optional[str] = None,
+        exit_location_id: Optional[int] = None
     ) -> int:
         """
         حساب إجمالي الحركات المطابقة للفلاتر لدعم Pagination.
@@ -324,6 +359,7 @@ class StockMovementLogManager:
                     FROM Stock_Movement_Log m
                     JOIN Products_Master p ON m.Product_ID = p.Product_ID
                     LEFT JOIN Inventory_Batches b ON m.Batch_ID = b.Batch_ID
+                    LEFT JOIN Exit_Locations el ON m.Exit_Location_ID = el.Exit_Location_ID
                     LEFT JOIN Users u ON m.User_ID = u.User_ID
                     WHERE 1=1
                 """
@@ -332,6 +368,8 @@ class StockMovementLogManager:
                     query += " AND m.Product_ID = %s"; params.append(product_id)
                 if movement_type:
                     query += " AND m.Movement_Type = %s"; params.append(movement_type)
+                if exit_location_id:
+                    query += " AND m.Exit_Location_ID = %s"; params.append(exit_location_id)
                 if start_date:
                     query += " AND DATE(m.Transaction_Date) >= %s"; params.append(start_date)
                 if end_date:
@@ -344,9 +382,10 @@ class StockMovementLogManager:
                         LOWER(b.Internal_Barcode) LIKE %s OR
                         LOWER(p.Barcode) LIKE %s OR
                         LOWER(COALESCE(u.Full_Name, '')) LIKE %s OR
+                        LOWER(COALESCE(el.Location_Name, '')) LIKE %s OR
                         LOWER(COALESCE(m.Notes, '')) LIKE %s
                     )"""
-                    params.extend([term, term, term, term, term, term])
+                    params.extend([term, term, term, term, term, term, term])
 
                 cursor.execute(query, tuple(params))
                 res = cursor.fetchone()

@@ -73,6 +73,7 @@ class MovementDetailsDialog(QDialog):
         add_row(main_form, "Quantite :", qty_text)
         add_row(main_form, "Stock apres mouvement :", value('Stock_After', 'Batch_Historical_Stock', 'Historical_Stock'))
         add_row(main_form, "Utilisateur :", value('Operator_Name'))
+        add_row(main_form, "Lieu de sortie :", value('Exit_Location_Name'))
         layout.addWidget(main_group)
 
         product_group = QGroupBox("Produit et lot")
@@ -179,9 +180,17 @@ class MovementHistoryTab(QWidget):
         self.combo_type.setStyleSheet("QComboBox { padding: 4px; font-size: 13px; }")
         self.combo_type.currentIndexChanged.connect(self.reset_and_reload)
 
+        # القائمة المنسدلة لأماكن الخروج (Lieux de Sortie)
+        self.combo_exit_loc = QComboBox()
+        self.combo_exit_loc.setObjectName("history_exit_location_filter")
+        self.combo_exit_loc.setMinimumWidth(170)
+        self.combo_exit_loc.setStyleSheet("QComboBox { padding: 4px; font-size: 13px; }")
+        self._load_exit_locations()
+        self.combo_exit_loc.currentIndexChanged.connect(self.reset_and_reload)
+
         # حقل البحث السيرفري
         self.search_input = BarcodeLineEdit()
-        self.search_input.setPlaceholderText("🔍 Barcode, Produit, Lot, Utilisateur...")
+        self.search_input.setPlaceholderText("🔍 Barcode, Produit, Lot, Utilisateur, Sortie...")
         self.search_input.textChanged.connect(self.on_search_text_changed)
 
         btn_refresh = QPushButton()
@@ -195,6 +204,7 @@ class MovementHistoryTab(QWidget):
         filter_layout.addWidget(QLabel("Au:"))
         filter_layout.addWidget(self.date_to)
         filter_layout.addWidget(self.combo_type)
+        filter_layout.addWidget(self.combo_exit_loc)
         filter_layout.addWidget(self.search_input, stretch=1)
         filter_layout.addWidget(btn_refresh)
 
@@ -204,7 +214,7 @@ class MovementHistoryTab(QWidget):
         self.table = QTableWidget()
         cols = [
             "Date", "Produit", "Code-Barres", "Lot", "Type",
-            "Mvt", "Stock", "Emplacement", "Utilisateur", "Notes"
+            "Mvt", "Stock", "Emplacement", "Lieu de Sortie", "Utilisateur", "Notes"
         ]
         self.table.setColumnCount(len(cols))
         self.table.setHorizontalHeaderLabels(cols)
@@ -217,7 +227,8 @@ class MovementHistoryTab(QWidget):
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
         header.setSectionResizeMode(8, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(9, QHeaderView.Stretch)
+        header.setSectionResizeMode(9, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(10, QHeaderView.Stretch)
 
         self.table.verticalHeader().setDefaultSectionSize(28)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -253,6 +264,32 @@ class MovementHistoryTab(QWidget):
         if scroll_bar.maximum() > 0 and value >= scroll_bar.maximum() - 20:
             self.load_next_batch()
 
+    def _load_exit_locations(self):
+        if not hasattr(self, 'combo_exit_loc'):
+            return
+        current_id = self.combo_exit_loc.currentData()
+        self.combo_exit_loc.blockSignals(True)
+        self.combo_exit_loc.clear()
+        self.combo_exit_loc.addItem("Tous les lieux de sortie", None)
+        try:
+            if hasattr(self.manager, 'exit_locations'):
+                for loc in self.manager.exit_locations.get_all_exit_locations(include_inactive=True):
+                    label = loc.get('Location_Name', '')
+                    if not loc.get('Is_Active', True):
+                        label = f"{label} (Inactif)"
+                    self.combo_exit_loc.addItem(label, loc.get('Exit_Location_ID'))
+        except Exception as e:
+            logging.error(f"Error loading exit locations in history filter: {e}")
+        if current_id is not None:
+            idx = self.combo_exit_loc.findData(current_id)
+            if idx >= 0:
+                self.combo_exit_loc.setCurrentIndex(idx)
+        self.combo_exit_loc.blockSignals(False)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._load_exit_locations()
+
     def reset_and_reload(self):
         self.current_offset = 0
         self.has_more_data = True
@@ -262,6 +299,7 @@ class MovementHistoryTab(QWidget):
 
     def load_data(self):
         """توافقية الدالة للنداءات الخارجية."""
+        self._load_exit_locations()
         self.reset_and_reload()
 
     def filter_by_product(self, product_name):
@@ -271,6 +309,7 @@ class MovementHistoryTab(QWidget):
 
     def get_active_filters(self):
         m_type = self.combo_type.currentData()
+        exit_location_id = self.combo_exit_loc.currentData() if hasattr(self, 'combo_exit_loc') else None
         txt = self.search_input.text().strip()
         search_text = txt if txt else None
 
@@ -279,6 +318,7 @@ class MovementHistoryTab(QWidget):
 
         return {
             'movement_type': m_type,
+            'exit_location_id': exit_location_id,
             'search_text': search_text,
             'start_date': start_date,
             'end_date': end_date
@@ -399,10 +439,11 @@ class MovementHistoryTab(QWidget):
 
             # 7. باقي الأعمدة
             self.table.setItem(r, 7, item(mov.get('Location_Name', '---'), Qt.AlignCenter, "#2980b9"))
-            self.table.setItem(r, 8, item(mov.get('Operator_Name') or "Système", Qt.AlignCenter, "#7f8c8d"))
+            self.table.setItem(r, 8, item(mov.get('Exit_Location_Name') or '-', Qt.AlignCenter, "#0E7471"))
+            self.table.setItem(r, 9, item(mov.get('Operator_Name') or "Système", Qt.AlignCenter, "#7f8c8d"))
 
             full_note = f"{mov.get('Reason_Name','') or ''} {mov.get('Notes','') or ''}".strip()
-            self.table.setItem(r, 9, item(full_note, Qt.AlignLeft | Qt.AlignVCenter))
+            self.table.setItem(r, 10, item(full_note, Qt.AlignLeft | Qt.AlignVCenter))
 
         self.table.setSortingEnabled(True)
 

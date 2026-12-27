@@ -43,12 +43,15 @@ class _FastDispatchViewState extends State<FastDispatchView> {
   final List<BulkDispatchItem> _items = [];
   List<LocationItem> _locations = [];
   int? _commonTargetLocationId;
+  List<ExitLocationItem> _exitLocations = [];
+  int? _commonExitLocationId;
 
   @override
   void initState() {
     super.initState();
     if (widget.connected) {
       unawaited(_loadLocations());
+      unawaited(_loadExitLocations());
     }
   }
 
@@ -57,6 +60,7 @@ class _FastDispatchViewState extends State<FastDispatchView> {
     super.didUpdateWidget(oldWidget);
     if (widget.connected && !oldWidget.connected) {
       unawaited(_loadLocations());
+      unawaited(_loadExitLocations());
     }
   }
 
@@ -110,6 +114,21 @@ class _FastDispatchViewState extends State<FastDispatchView> {
           _locations = locs;
           if (_locations.isNotEmpty && _commonTargetLocationId == null) {
             _commonTargetLocationId = _locations.first.locationId;
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadExitLocations() async {
+    try {
+      final locs = await widget.api.getExitLocations();
+      if (mounted) {
+        setState(() {
+          _exitLocations = locs;
+          if (_commonExitLocationId != null &&
+              !_exitLocations.any((l) => l.exitLocationId == _commonExitLocationId)) {
+            _commonExitLocationId = null;
           }
         });
       }
@@ -221,6 +240,16 @@ class _FastDispatchViewState extends State<FastDispatchView> {
       }
     }
 
+    int? initialExitLocationId;
+    String? initialExitLocationName;
+    if (_commonExitLocationId != null && _exitLocations.isNotEmpty) {
+      final matched = _exitLocations.where((l) => l.exitLocationId == _commonExitLocationId);
+      if (matched.isNotEmpty) {
+        initialExitLocationId = matched.first.exitLocationId;
+        initialExitLocationName = matched.first.locationName;
+      }
+    }
+
     final resolvedName = productName ?? prod?.productName ?? 'Produit #${batch.productId}';
     final newItem = BulkDispatchItem(
       batchId: batch.batchId,
@@ -234,6 +263,8 @@ class _FastDispatchViewState extends State<FastDispatchView> {
       locationName: batch.locationName,
       targetLocationId: initialTargetLocation,
       targetLocationName: initialTargetName,
+      exitLocationId: initialExitLocationId,
+      exitLocationName: initialExitLocationName,
       isRecommended: batch.isRecommended,
       allowFefoOverride: allowOverride,
       availableBatches: allBatches,
@@ -545,6 +576,22 @@ class _FastDispatchViewState extends State<FastDispatchView> {
     });
   }
 
+  void _applyCommonExitLocationToAll() {
+    if (_commonExitLocationId == null || _exitLocations.isEmpty) return;
+    final locObj = _exitLocations.firstWhere(
+      (l) => l.exitLocationId == _commonExitLocationId,
+      orElse: () => _exitLocations.first,
+    );
+    setState(() {
+      for (final item in _items) {
+        item.exitLocationId = locObj.exitLocationId;
+        item.exitLocationName = locObj.locationName;
+      }
+      _successMessage = 'Lieu de sortie "${locObj.locationName}" appliqué à ${_items.length} article(s).';
+      _errorMessage = null;
+    });
+  }
+
   Future<void> _executeBulkDispatch() async {
     if (_items.isEmpty) {
       setState(() => _errorMessage = 'La liste est vide. Scannez des articles à traiter.');
@@ -554,6 +601,28 @@ class _FastDispatchViewState extends State<FastDispatchView> {
     if (!widget.connected) {
       setState(() => _errorMessage = 'Connexion au serveur requise.');
       return;
+    }
+
+    // Validation mode consommation (lieu de sortie obligatoire)
+    if (_mode == 'consume') {
+      if (_exitLocations.isEmpty) {
+        await _loadExitLocations();
+        if (!mounted) return;
+      }
+      if (_exitLocations.isEmpty) {
+        setState(() {
+          _errorMessage = 'Aucun lieu de sortie actif. Ajoutez-en dans Données de Base > Lieux de Sortie.';
+        });
+        return;
+      }
+      for (final item in _items) {
+        if (item.exitLocationId == null) {
+          setState(() {
+            _errorMessage = 'Veuillez choisir un lieu de sortie pour "${item.productName}".';
+          });
+          return;
+        }
+      }
     }
 
     // Validation mode transfert
@@ -614,6 +683,7 @@ class _FastDispatchViewState extends State<FastDispatchView> {
         items: _items,
         userId: widget.currentUser?.userId,
         allowFefoOverride: false,
+        exitLocationId: _mode == 'consume' ? _commonExitLocationId : null,
       );
 
       if (!mounted) return;
@@ -856,7 +926,57 @@ class _FastDispatchViewState extends State<FastDispatchView> {
           const SizedBox(height: 10),
         ],
 
-        // 5. Emplacement commun pour le mode Transfert
+        // 5. Emplacement commun pour le mode Transfert / Lieu de sortie commun pour Consommation
+        if (_mode == 'consume') ...[
+          Card(
+            color: const Color(0xFFF0FDF4),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: _exitLocations.isEmpty
+                  ? const Text(
+                      'Aucun lieu de sortie actif. Ajoutez-en dans Données de Base > Lieux de Sortie.',
+                      style: TextStyle(color: Color(0xFFB91C1C), fontSize: 12, fontWeight: FontWeight.w600),
+                    )
+                  : Row(
+                      children: [
+                        const Icon(Icons.output, color: Color(0xFF0E7471)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            isExpanded: true,
+                            initialValue: _commonExitLocationId,
+                            hint: const Text('Choisir un lieu de sortie'),
+                            decoration: const InputDecoration(
+                              labelText: 'Lieu de sortie commun *',
+                              isDense: true,
+                              filled: true,
+                              fillColor: Colors.white,
+                            ),
+                            items: _exitLocations.map((loc) {
+                              return DropdownMenuItem<int>(
+                                value: loc.exitLocationId,
+                                child: Text(loc.locationName, overflow: TextOverflow.ellipsis),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              setState(() => _commonExitLocationId = val);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          onPressed: (_items.isEmpty || _commonExitLocationId == null)
+                              ? null
+                              : _applyCommonExitLocationToAll,
+                          child: const Text('Appliquer'),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+
         if (_mode == 'transfer' && _locations.isNotEmpty) ...[
           Card(
             color: const Color(0xFFF0F9FF),
@@ -1178,7 +1298,47 @@ class _FastDispatchViewState extends State<FastDispatchView> {
               ],
             ),
 
-            // 6. Destination pour le mode Transfert
+            // 6. Lieu de sortie (Consommation) ou Destination (Transfert)
+            if (_mode == 'consume') ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: _exitLocations.any((l) => l.exitLocationId == item.exitLocationId)
+                    ? item.exitLocationId
+                    : null,
+                hint: const Text('Sélectionner un lieu de sortie'),
+                decoration: InputDecoration(
+                  labelText: 'Lieu de sortie *',
+                  labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  ),
+                ),
+                items: _exitLocations
+                    .map((loc) => DropdownMenuItem<int>(
+                          value: loc.exitLocationId,
+                          child: Text(loc.locationName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                        ))
+                    .toList(),
+                onChanged: (val) {
+                  setState(() {
+                    item.exitLocationId = val;
+                    if (val != null) {
+                      final found = _exitLocations.where((l) => l.exitLocationId == val);
+                      item.exitLocationName = found.isNotEmpty ? found.first.locationName : null;
+                    } else {
+                      item.exitLocationName = null;
+                    }
+                  });
+                },
+              ),
+            ],
+
             if (_mode == 'transfer') ...[
               const SizedBox(height: 10),
               DropdownButtonFormField<int>(

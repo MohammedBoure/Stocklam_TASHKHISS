@@ -34,3 +34,20 @@ def get_locations(data_manager: Any) -> List[Dict[str, Any]]:
             ]
         except Exception:
             return []
+
+
+def get_exit_locations(data_manager: Any) -> List[Dict[str, Any]]:
+    """Récupère la liste des lieux de sortie actifs."""
+    try:
+        raw_locations = data_manager.exit_locations.get_all_exit_locations(include_inactive=False)
+        formatted = []
+        for loc in raw_locations:
+            formatted.append({
+                "Exit_Location_ID": loc.get("Exit_Location_ID"),
+                "Location_Name": loc.get("Location_Name"),
+                "Description": loc.get("Description"),
+                "Is_Active": bool(loc.get("Is_Active", True)),
+            })
+        return formatted
+    except Exception:
+        return []

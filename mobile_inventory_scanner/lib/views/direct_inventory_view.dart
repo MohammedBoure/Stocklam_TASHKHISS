@@ -38,12 +38,14 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
   String? _lastSearchedBarcode;
 
   List<LocationItem> _locations = [];
+  List<ExitLocationItem> _exitLocations = [];
 
   @override
   void initState() {
     super.initState();
     if (widget.connected) {
       unawaited(_loadLocations());
+      unawaited(_loadExitLocations());
     }
   }
 
@@ -52,6 +54,7 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
     super.didUpdateWidget(oldWidget);
     if (widget.connected && !oldWidget.connected) {
       unawaited(_loadLocations());
+      unawaited(_loadExitLocations());
     }
   }
 
@@ -66,6 +69,13 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
     try {
       final locs = await widget.api.getLocations();
       if (mounted) setState(() => _locations = locs);
+    } catch (_) {}
+  }
+
+  Future<void> _loadExitLocations() async {
+    try {
+      final locs = await widget.api.getExitLocations();
+      if (mounted) setState(() => _exitLocations = locs);
     } catch (_) {}
   }
 
@@ -128,7 +138,13 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
   }
 
   Future<void> _showConsumeDialog(BatchDetails batch) async {
+    if (_exitLocations.isEmpty) {
+      await _loadExitLocations();
+      if (!mounted) return;
+    }
+
     int qty = 1;
+    int? selectedExitLocationId;
     final maxQty = batch.quantityCurrent.toInt();
     final notesController = TextEditingController();
 
@@ -136,11 +152,11 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Row(
+          title: const Row(
             children: [
-              const Icon(Icons.trending_down, color: Colors.red),
-              const SizedBox(width: 8),
-              const Text('Consommation Directe'),
+              Icon(Icons.trending_down, color: Colors.red),
+              SizedBox(width: 8),
+              Text('Consommation Directe'),
             ],
           ),
           content: SingleChildScrollView(
@@ -179,6 +195,32 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                const Text('Lieu de sortie * :', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  initialValue: selectedExitLocationId,
+                  hint: const Text('Sélectionner un lieu de sortie'),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    prefixIcon: Icon(Icons.output),
+                  ),
+                  items: _exitLocations
+                      .map((loc) => DropdownMenuItem<int>(
+                            value: loc.exitLocationId,
+                            child: Text(loc.locationName, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (val) => setDialogState(() => selectedExitLocationId = val),
+                ),
+                if (_exitLocations.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Aucun lieu de sortie actif. Ajoutez-en dans Données de Base > Lieux de Sortie.',
+                    style: TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: notesController,
@@ -197,7 +239,7 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
             ),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC0392B)),
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: selectedExitLocationId != null ? () => Navigator.pop(ctx, true) : null,
               child: const Text('Valider la sortie'),
             ),
           ],
@@ -205,11 +247,12 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || selectedExitLocationId == null) return;
 
     await _executeConsume(
       batch: batch,
       qty: qty,
+      exitLocationId: selectedExitLocationId!,
       allowFefoOverride: false,
       notes: notesController.text.trim(),
     );
@@ -218,6 +261,7 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
   Future<void> _executeConsume({
     required BatchDetails batch,
     required int qty,
+    required int exitLocationId,
     required bool allowFefoOverride,
     String? notes,
   }) async {
@@ -226,6 +270,7 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
       final res = await widget.api.consumeStock(
         batchId: batch.batchId,
         qty: qty,
+        exitLocationId: exitLocationId,
         userId: widget.currentUser?.userId,
         allowFefoOverride: allowFefoOverride,
         notes: notes,
@@ -243,6 +288,7 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
           await _executeConsume(
             batch: recBatch,
             qty: qty,
+            exitLocationId: exitLocationId,
             allowFefoOverride: false,
             notes: notes,
           );
@@ -250,6 +296,7 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
           await _executeConsume(
             batch: batch,
             qty: qty,
+            exitLocationId: exitLocationId,
             allowFefoOverride: true,
             notes: notes,
           );
@@ -259,8 +306,11 @@ class _DirectInventoryViewState extends State<DirectInventoryView> {
 
       if (res['success'] == true) {
         HapticFeedback.mediumImpact();
+        final exitName = res['exit_location_name'] as String?;
         setState(() {
-          _successMessage = '✅ Consommation de $qty unité(s) validée avec succès.';
+          _successMessage = exitName != null && exitName.isNotEmpty
+              ? 'Consommation de $qty unité(s) vers $exitName validée avec succès.'
+              : 'Consommation de $qty unité(s) validée avec succès.';
         });
         if (_lastSearchedBarcode != null) {
           unawaited(_performLookup(_lastSearchedBarcode));

@@ -21,7 +21,7 @@ from .inventory_count_service import (
     scan_session_barcode,
     update_session_line_quantity,
 )
-from .location_service import get_locations
+from .location_service import get_exit_locations, get_locations
 
 __all__ = [
     "apply_session",
@@ -31,6 +31,7 @@ __all__ = [
     "create_session",
     "delete_session",
     "evaluate_fefo_compliance",
+    "get_exit_locations",
     "get_inventory_scopes",
     "get_locations",
     "get_session_by_id",

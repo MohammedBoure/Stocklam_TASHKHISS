@@ -60,12 +60,12 @@ class MockBatchesManager:
     def get_all_batches_with_details(self, include_zero_stock=False):
         return [dict(b) for b in self.batches]
 
-    def direct_consume_batch_unit(self, batch_id: int, qty: int = 1, user_id=None, notes=None):
+    def direct_consume_batch_unit(self, batch_id: int, qty: int = 1, user_id=None, notes=None, exit_location_id=None):
         for b in self.batches:
             if b["Batch_ID"] == batch_id:
                 if b["Quantity_Current"] >= qty:
                     b["Quantity_Current"] -= qty
-                    self.consumed_logs.append((batch_id, qty, user_id, notes))
+                    self.consumed_logs.append((batch_id, qty, user_id, notes, exit_location_id))
                     return True
         return False
 
@@ -89,6 +89,20 @@ class MockLocationsManager:
     def get_location_by_id(self, location_id: int):
         for loc in self.get_all_locations_flat():
             if loc["Location_ID"] == location_id:
+                return loc
+        return None
+
+
+class MockExitLocationsManager:
+    def get_all_exit_locations(self, include_inactive: bool = False):
+        return [
+            {"Exit_Location_ID": 1, "Location_Name": "Paillasse Biochimie", "Description": "Analyse biochimique", "Is_Active": True},
+            {"Exit_Location_ID": 2, "Location_Name": "Hématologie", "Description": "Service hématologie", "Is_Active": True},
+        ]
+
+    def get_exit_location_by_id(self, exit_location_id: int):
+        for loc in self.get_all_exit_locations(include_inactive=True):
+            if loc["Exit_Location_ID"] == exit_location_id:
                 return loc
         return None
 
@@ -311,6 +325,7 @@ class MockDataManager:
     def __init__(self):
         self.batches = MockBatchesManager()
         self.locations = MockLocationsManager()
+        self.exit_locations = MockExitLocationsManager()
         self.families = MockFamiliesManager()
         self.products = MockProductsManager()
         self.inventory_counts = MockInventoryCountsManager()
@@ -364,6 +379,7 @@ class InventoryMobileApiTests(unittest.TestCase):
         self.assertTrue(result["remote_input"])
         self.assertIn("safe_consumption", result["capabilities"])
         self.assertIn("safe_transfer", result["capabilities"])
+        self.assertIn("exit_locations", result["capabilities"])
         self.assertIn("barcode_lookup", result["capabilities"])
         self.assertIn("inventory_sessions", result["capabilities"])
 
@@ -376,22 +392,45 @@ class InventoryMobileApiTests(unittest.TestCase):
         self.assertEqual(result["recommended_batch_id"], 101)
         self.assertTrue(result["batches"][0]["is_recommended"])
 
+    def test_exit_locations_list(self):
+        result = self._json_request("/api/exit-locations")
+        self.assertTrue(result["success"])
+        self.assertEqual(len(result["exit_locations"]), 2)
+        self.assertEqual(result["exit_locations"][0]["Location_Name"], "Paillasse Biochimie")
+
+    def test_safe_consume_requires_exit_location(self):
+        try:
+            self._json_request(
+                "/api/stock/consume",
+                method="POST",
+                payload={"batch_id": 101, "qty": 1, "user_id": 1},
+            )
+            self.fail("Devrait lever une erreur HTTP 400 sans exit_location_id")
+        except HTTPError as e:
+            self.assertEqual(e.code, 400)
+            error_data = json.loads(e.read().decode("utf-8"))
+            self.assertFalse(error_data["success"])
+            self.assertTrue(error_data.get("exit_location_required"))
+
     def test_safe_consume_recommended_batch_success(self):
         result = self._json_request(
             "/api/stock/consume",
             method="POST",
-            payload={"batch_id": 101, "qty": 2, "user_id": 1},
+            payload={"batch_id": 101, "qty": 2, "user_id": 1, "exit_location_id": 1},
         )
         self.assertTrue(result["success"])
         self.assertEqual(result["qty_consumed"], 2)
         self.assertEqual(result["remaining_qty"], 8)
+        self.assertEqual(result["exit_location_id"], 1)
+        self.assertEqual(result["exit_location_name"], "Paillasse Biochimie")
+        self.assertEqual(self.data_manager.batches.consumed_logs[-1][-1], 1)
 
     def test_safe_consume_fefo_violation_blocked_without_override(self):
         try:
             self._json_request(
                 "/api/stock/consume",
                 method="POST",
-                payload={"batch_id": 102, "qty": 1, "allow_fefo_override": False},
+                payload={"batch_id": 102, "qty": 1, "allow_fefo_override": False, "exit_location_id": 1},
             )
             self.fail("Devrait lever une erreur HTTP 409 Conflict")
         except HTTPError as e:
@@ -405,11 +444,12 @@ class InventoryMobileApiTests(unittest.TestCase):
         result = self._json_request(
             "/api/stock/consume",
             method="POST",
-            payload={"batch_id": 102, "qty": 1, "allow_fefo_override": True},
+            payload={"batch_id": 102, "qty": 1, "allow_fefo_override": True, "exit_location_id": 2},
         )
         self.assertTrue(result["success"])
         self.assertTrue(result["fefo_override_used"])
         self.assertEqual(result["remaining_qty"], 14)
+        self.assertEqual(result["exit_location_id"], 2)
 
     def test_safe_transfer_success(self):
         result = self._json_request(

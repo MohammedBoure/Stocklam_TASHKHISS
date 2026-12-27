@@ -341,7 +341,9 @@ class InventoryBatchManager:
             return []
             
     def adjust_batch_quantity(self, batch_id: int, quantity_change: int, movement_type: str, 
-                               reason_id: Optional[int] = None, user_id: Optional[int] = None) -> bool:
+                               reason_id: Optional[int] = None, user_id: Optional[int] = None,
+                               exit_location_id: Optional[int] = None,
+                               notes: Optional[str] = None) -> bool:
         try:
             change = Decimal(str(quantity_change))
             with self.db.get_db_connection() as conn:
@@ -386,7 +388,9 @@ class InventoryBatchManager:
                     unit_used=res.get('Stock_Unit') or 'Unit',
                     batch_id=batch_id,
                     reason_id=reason_id,
+                    notes=notes,
                     user_id=user_id,
+                    exit_location_id=exit_location_id,
                     external_cursor=cursor
                 )
                 if not movement_id:
@@ -520,7 +524,7 @@ class InventoryBatchManager:
                     cursor.close()
                 conn.close()
 
-    def direct_consume_batch_unit(self, batch_id: int, qty: int = 1, user_id: Optional[int] = None, notes: Optional[str] = None) -> bool:
+    def direct_consume_batch_unit(self, batch_id: int, qty: int = 1, user_id: Optional[int] = None, notes: Optional[str] = None, exit_location_id: Optional[int] = None) -> bool:
         """
         تم تصحيح الخطأ Ambiguous Product_ID هنا عن طريق تحديد b.Product_ID
         """
@@ -580,6 +584,7 @@ class InventoryBatchManager:
                     unit_used=unit_used if unit_used else 'Unit',
                     batch_id=batch_id,
                     user_id=user_id,
+                    exit_location_id=exit_location_id,
                     notes=notes or "Consommation Directe",
                     external_cursor=cursor
                 )

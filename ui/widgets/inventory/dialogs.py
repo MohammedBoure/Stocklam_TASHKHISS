@@ -169,11 +169,12 @@ class ConsumptionDialog(BaseDialog):
 # 3. Waste Dialog
 # ==============================================================================
 class WasteDialog(BaseDialog):
-    def __init__(self, item_data, reasons_list, source_type='Batch', parent=None):
+    def __init__(self, item_data, reasons_list, source_type='Batch', parent=None, exit_locations=None):
         super().__init__("Enregistrement de Mise au Rebut (Waste Report)", parent)
         self.item = item_data
         self.reasons = reasons_list
         self.source_type = source_type
+        self.exit_locations = list(exit_locations or [])
         self.init_ui()
 
     def init_ui(self):
@@ -195,6 +196,11 @@ class WasteDialog(BaseDialog):
         self.reason_combo = QComboBox()
         for r in self.reasons:
             self.reason_combo.addItem(r.get('Reason_Name'), r.get('Reason_ID'))
+
+        self.exit_loc_combo = QComboBox()
+        self.exit_loc_combo.addItem("-- Sélectionner un lieu de sortie --", None)
+        for loc in self.exit_locations:
+            self.exit_loc_combo.addItem(loc.get('Location_Name', ''), loc.get('Exit_Location_ID'))
             
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("Notes additionnelles...")
@@ -202,7 +208,29 @@ class WasteDialog(BaseDialog):
         layout.addRow(f"Produit: {self.item.get('Product_Name')}", QLabel())
         layout.addRow(f"Quantité disponible ({max_qty}):", self.qty_spin)
         layout.addRow("Raison de la Mise au Rebut:", self.reason_combo)
+        layout.addRow("Lieu de Sortie * :", self.exit_loc_combo)
         layout.addRow("Notes:", self.notes)
+
+        if not self.exit_locations:
+            lbl_empty = QLabel(
+                "Aucun lieu de sortie actif. Ajoutez-en dans Données de Base > Lieux de Sortie."
+            )
+            lbl_empty.setWordWrap(True)
+            lbl_empty.setStyleSheet("color: #B91C1C; font-size: 12px;")
+            layout.addRow("", lbl_empty)
+
+    def accept(self):
+        if self.exit_loc_combo.currentData() is None:
+            QMessageBox.warning(
+                self,
+                "Lieu de sortie requis",
+                "Veuillez sélectionner le lieu de sortie avant de valider la mise au rebut."
+                if self.exit_locations
+                else "Aucun lieu de sortie actif n'est configuré. Ajoutez-en dans Données de Base > Lieux de Sortie.",
+            )
+            self.exit_loc_combo.setFocus()
+            return
+        super().accept()
 
     def get_data(self):
         return {
@@ -210,6 +238,7 @@ class WasteDialog(BaseDialog):
             "Source_Type": self.source_type,
             "Qty_Wasted": self.qty_spin.value(),
             "Reason_ID": self.reason_combo.currentData(),
+            "Exit_Location_ID": self.exit_loc_combo.currentData(),
             "Notes": self.notes.text()
         }
     

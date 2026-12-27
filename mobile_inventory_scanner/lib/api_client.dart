@@ -97,9 +97,19 @@ class ApiClient {
     return list.map((item) => LocationItem.fromJson(item as Map<String, dynamic>)).toList();
   }
 
+  Future<List<ExitLocationItem>> getExitLocations() async {
+    final response = await http
+        .get(uri('/api/exit-locations'), headers: headers)
+        .timeout(const Duration(seconds: 8));
+    final data = _decode(response);
+    final list = data['exit_locations'] as List<dynamic>? ?? [];
+    return list.map((item) => ExitLocationItem.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
   Future<Map<String, dynamic>> consumeStock({
     required int batchId,
     required int qty,
+    required int exitLocationId,
     int? userId,
     bool allowFefoOverride = false,
     String? notes,
@@ -111,6 +121,7 @@ class ApiClient {
           body: jsonEncode({
             'batch_id': batchId,
             'qty': qty,
+            'exit_location_id': exitLocationId,
             if (userId != null) 'user_id': userId,
             'allow_fefo_override': allowFefoOverride,
             if (notes != null && notes.isNotEmpty) 'notes': notes,
@@ -146,6 +157,7 @@ class ApiClient {
     required List<BulkDispatchItem> items,
     int? userId,
     bool allowFefoOverride = false,
+    int? exitLocationId,
   }) async {
     final response = await http
         .post(
@@ -156,6 +168,7 @@ class ApiClient {
             'items': items.map((i) => i.toJson()).toList(),
             if (userId != null) 'user_id': userId,
             'allow_fefo_override': allowFefoOverride,
+            if (exitLocationId != null) 'exit_location_id': exitLocationId,
           }),
         )
         .timeout(const Duration(seconds: 15));

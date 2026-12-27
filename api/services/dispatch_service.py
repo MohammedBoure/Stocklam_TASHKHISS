@@ -13,6 +13,7 @@ def safe_consume(
     user_id: Optional[int] = None,
     allow_fefo_override: bool = False,
     notes: Optional[str] = None,
+    exit_location_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Exécute une consommation directe sécurisée avec contrôle FEFO strict et traçabilité utilisateur.
     
@@ -21,6 +22,33 @@ def safe_consume(
     """
     if qty <= 0:
         return {"success": False, "message": "La quantité à consommer doit être supérieure à zéro."}
+
+    if exit_location_id is None:
+        return {
+            "success": False,
+            "exit_location_required": True,
+            "message": "Le lieu de sortie est obligatoire pour enregistrer une consommation.",
+        }
+
+    try:
+        exit_loc_id = int(exit_location_id)
+    except (TypeError, ValueError):
+        return {
+            "success": False,
+            "exit_location_required": True,
+            "message": "Identifiant de lieu de sortie invalide.",
+        }
+
+    try:
+        exit_loc = data_manager.exit_locations.get_exit_location_by_id(exit_loc_id)
+        if not exit_loc or not exit_loc.get("Is_Active", True):
+            return {
+                "success": False,
+                "exit_location_required": True,
+                "message": f"Lieu de sortie ID {exit_loc_id} introuvable ou inactif.",
+            }
+    except Exception as e:
+        return {"success": False, "message": f"Erreur de validation du lieu de sortie: {e}"}
 
     try:
         all_batches = data_manager.batches.get_all_batches_with_details(include_zero_stock=True)
@@ -101,6 +129,7 @@ def safe_consume(
             qty=qty,
             user_id=user_id,
             notes=notes,
+            exit_location_id=exit_loc_id,
         )
         if not success:
             return {"success": False, "message": "Échec de l'enregistrement de la consommation en base de données."}
@@ -115,6 +144,8 @@ def safe_consume(
             "lot_number": current_batch.get("Lot_Number"),
             "qty_consumed": qty,
             "remaining_qty": remaining,
+            "exit_location_id": exit_loc_id,
+            "exit_location_name": exit_loc.get("Location_Name"),
         }
     except Exception as exc:
         logging.exception("Erreur lors de la consommation directe sécurisée")
@@ -197,6 +228,7 @@ def bulk_dispatch(
     items: List[Dict[str, Any]],
     user_id: Optional[int] = None,
     allow_fefo_override: bool = False,
+    exit_location_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Exécute une saisie rapide multi-produits (sortie groupée ou transfert groupé)
 
@@ -222,6 +254,9 @@ def bulk_dispatch(
             continue
 
         if action_mode == "consume":
+            item_exit_location_id = item.get("exit_location_id")
+            if item_exit_location_id is None:
+                item_exit_location_id = exit_location_id
             res = safe_consume(
                 data_manager=data_manager,
                 batch_id=batch_id,
@@ -229,6 +264,7 @@ def bulk_dispatch(
                 user_id=user_id,
                 allow_fefo_override=item_override,
                 notes=notes,
+                exit_location_id=item_exit_location_id,
             )
         elif action_mode == "transfer":
             target_location_id = item.get("target_location_id")

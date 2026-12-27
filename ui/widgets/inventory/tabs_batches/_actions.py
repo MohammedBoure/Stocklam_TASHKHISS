@@ -137,8 +137,17 @@ def edit_reclamation(self, batch_data):
         else:
             QMessageBox.warning(self, "Erreur", "Impossible de mettre à jour la réclamation.")
 
+def _get_active_exit_locations(self):
+    try:
+        if hasattr(self.manager, 'exit_locations'):
+            return self.manager.exit_locations.get_all_exit_locations(include_inactive=False)
+    except Exception as e:
+        logging.error(f"Error loading exit locations: {e}")
+    return []
+
+
 def direct_use_process(self):
-    """سحب مباشر من اللوط المحدد"""
+    """سحب مباشر من اللوط المحدد مع تحديد مكان الخروج الإلزامي"""
     row_idx = self.table.currentRow()
     if row_idx < 0:
         QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un lot.")
@@ -152,14 +161,14 @@ def direct_use_process(self):
     if max_qty <= 0:
         return
 
-    qty, ok = QInputDialog.getInt(
-        self, "Sortie",
-        f"Quantite (Max: {format_quantity(max_qty)}):", 1, 1, max_qty, 1
-    )
-    if ok:
+    exit_locations = _get_active_exit_locations(self)
+    dialog = QuickConsumeDialog(batch_data, self, exit_locations=exit_locations)
+    if dialog.exec():
+        qty = dialog.get_qty()
+        exit_location_id = dialog.get_exit_location_id()
         u_id = get_current_user_id(self)
         if self.manager.batches.direct_consume_batch_unit(
-            batch_data['Batch_ID'], qty, user_id=u_id
+            batch_data['Batch_ID'], qty, user_id=u_id, exit_location_id=exit_location_id
         ):
             self.load_data()
             self.data_changed.emit()
@@ -183,17 +192,29 @@ def adjust_stock(self):
 
 
 def waste_batch(self):
-    """إضافة اللوط إلى الفاقد (Rebut)"""
+    """إضافة اللوط إلى الفاقد (Rebut) مع مكان الخروج الإلزامي"""
     row = self.table.currentRow()
     if row < 0:
         return
     data = self.table.item(row, 0).data(Qt.UserRole)
-    dlg  = WasteDialog(data, self.manager.waste_reasons.get_all_reasons(), 'Batch', self)
+    exit_locations = _get_active_exit_locations(self)
+    dlg = WasteDialog(
+        data,
+        self.manager.waste_reasons.get_all_reasons(),
+        'Batch',
+        self,
+        exit_locations=exit_locations,
+    )
     if dlg.exec():
         d = dlg.get_data()
         if self.manager.batches.adjust_batch_quantity(
-            d['Source_ID'], -abs(float(d['Qty_Wasted'])),
-            'Waste', d['Reason_ID'], get_current_user_id(self)
+            d['Source_ID'],
+            -abs(float(d['Qty_Wasted'])),
+            'Waste',
+            d['Reason_ID'],
+            get_current_user_id(self),
+            exit_location_id=d['Exit_Location_ID'],
+            notes=d.get('Notes') or None,
         ):
             self.load_data()
             self.data_changed.emit()
@@ -249,18 +270,21 @@ def open_quick_transfer(self, batch_data):
 
 def open_quick_consume(self, batch_data):
     """فتح نافذة الاستهلاك السريع وتنفيذ العملية"""
-    dialog = QuickConsumeDialog(batch_data, self)
+    exit_locations = _get_active_exit_locations(self)
+    dialog = QuickConsumeDialog(batch_data, self, exit_locations=exit_locations)
 
     if not dialog.exec():
         return
 
     qty = dialog.get_qty()
+    exit_location_id = dialog.get_exit_location_id()
     try:
         if not check_fefo_compliance(self, batch_data):
             return
         success = self.manager.batches.direct_consume_batch_unit(
             batch_data['Batch_ID'], qty,
-            user_id=get_current_user_id(self)
+            user_id=get_current_user_id(self),
+            exit_location_id=exit_location_id,
         )
         if success:
             self.load_data()

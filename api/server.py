@@ -34,7 +34,7 @@ from .services.inventory_count_service import (
     scan_session_barcode,
     update_session_line_quantity,
 )
-from .services.location_service import get_locations
+from .services.location_service import get_exit_locations, get_locations
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
@@ -139,6 +139,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                         "bulk_dispatch",
                         "fefo_validation",
                         "location_catalog",
+                        "exit_locations",
                         "remote_scans",
                         "inventory_sessions",
                     ],
@@ -200,6 +201,12 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
             if path == "/api/locations":
                 locations = get_locations(self.data_manager)
                 self._send_json(HTTPStatus.OK, {"success": True, "locations": locations})
+                return
+
+            # 5b. Exit Locations List (Lieux de Sortie)
+            if path == "/api/exit-locations":
+                exit_locations = get_exit_locations(self.data_manager)
+                self._send_json(HTTPStatus.OK, {"success": True, "exit_locations": exit_locations})
                 return
 
             # 6. Inventory Scopes (Locations, Families)
@@ -335,6 +342,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 user_id = data.get("user_id")
                 allow_fefo_override = bool(data.get("allow_fefo_override", False))
                 notes = data.get("notes")
+                exit_location_id = data.get("exit_location_id")
 
                 # Si le batch_id n'a pas été fourni mais que le code-barres l'est
                 if not batch_id and barcode:
@@ -355,6 +363,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     user_id=user_id,
                     allow_fefo_override=allow_fefo_override,
                     notes=notes,
+                    exit_location_id=exit_location_id,
                 )
 
                 status_code = HTTPStatus.OK if result.get("success") else (
@@ -406,6 +415,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 items = data.get("items") or []
                 user_id = data.get("user_id")
                 allow_fefo_override = bool(data.get("allow_fefo_override", False))
+                exit_location_id = data.get("exit_location_id")
 
                 result = bulk_dispatch(
                     data_manager=self.data_manager,
@@ -413,6 +423,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     items=items,
                     user_id=user_id,
                     allow_fefo_override=allow_fefo_override,
+                    exit_location_id=exit_location_id,
                 )
                 self._send_json(HTTPStatus.OK, result)
             except json.JSONDecodeError:
