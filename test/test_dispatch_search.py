@@ -93,6 +93,10 @@ class DispatchSearchTests(unittest.TestCase):
         self.tab.barcode_input.setText("Hémoglobine")
         self.assertFalse(self.tab.scan_timer.isActive())
 
+    def test_short_numeric_search_does_not_trigger_scan_timer(self):
+        self.tab.barcode_input.setText("100")
+        self.assertFalse(self.tab.scan_timer.isActive())
+
     def test_typing_barcode_triggers_scan_timer(self):
         self.tab.barcode_input.setText("2618001")
         self.assertTrue(self.tab.scan_timer.isActive())

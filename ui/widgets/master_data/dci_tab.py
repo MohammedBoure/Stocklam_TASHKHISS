@@ -90,6 +90,8 @@ class DCITab(QWidget):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.verticalHeader().setFixedWidth(36)
+        self.table.verticalHeader().setDefaultAlignment(Qt.AlignCenter)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setStyleSheet("QTableWidget#dci_table::item { padding: 4px 8px; }")
         self.table.doubleClicked.connect(self.open_edit_dialog)

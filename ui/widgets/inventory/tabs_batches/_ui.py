@@ -77,7 +77,6 @@ def _build_left_filters(self):
     self.combo_dci.lineEdit().setPlaceholderText("DCI (recherche)...")
     self.combo_dci.lineEdit().setClearButtonEnabled(True)
     self.populate_dcis()
-    self.combo_dci.currentIndexChanged.connect(self.apply_filters_local)
     self.combo_dci.lineEdit().textChanged.connect(self.apply_filters_local)
 
     self.loc_filter = LocationTreeComboBox(self.manager.locations)

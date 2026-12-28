@@ -225,11 +225,16 @@ class ProductsTab(QWidget):
             if dialog.exec():
                 new_data = dialog.get_data()
                 if new_data:
-                    success = self.data_manager.products.update_product(product_data['Product_ID'], new_data)
+                    result = self.data_manager.products.update_product(product_data['Product_ID'], new_data)
+                    success, msg = result if isinstance(result, tuple) else (bool(result), "")
                     if success:
                         self.load_products_data()
                     else:
-                        QMessageBox.warning(self, "Erreur", "Échec de la mise à jour en base de données.")
+                        QMessageBox.warning(
+                            self,
+                            "Erreur",
+                            msg or "Échec de la mise à jour en base de données.",
+                        )
                 
         except Exception as e:
             logging.error(f"Erreur édition produit : {traceback.format_exc()}")

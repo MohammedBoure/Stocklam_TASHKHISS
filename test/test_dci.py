@@ -142,6 +142,44 @@ class DCIUITests(unittest.TestCase):
         dlg.dci_combo.setEditText("")
         self.assertIsNone(dlg.get_data()["DCI_ID"])
 
+    def test_product_dialog_resolves_typed_dci_and_rejects_invalid_dci(self):
+        dcis = [
+            {"DCI_ID": 1, "DCI_Name": "Paracétamol"},
+            {"DCI_ID": 2, "DCI_Name": "Ibuprofène"},
+        ]
+        dlg = ProductDialog(
+            manufacturers=[{"Manuf_ID": 1, "Manuf_Name": "LabA"}],
+            automates=[],
+            families=[{"Family_ID": 1, "Family_Name": "Antalgiques"}],
+            packaging_units=[{"Unit_Name": "Boîte"}],
+            dcis=dcis,
+        )
+        dlg.name_input.setText("Produit Test")
+
+        # Simulate user typing exact DCI name without clicking the popup item
+        dlg.dci_combo.setEditText("ibuprofène")
+        dlg._filter_combo(dlg.dci_combo, dcis, "DCI_Name", "DCI_ID", "ibuprofène")
+        self.assertIsNone(dlg.dci_combo.currentData())
+        dlg.accept()
+        self.assertEqual(dlg.result(), QDialog.Accepted)
+        self.assertEqual(dlg.get_data()["DCI_ID"], 2)
+
+        # Simulate user typing an unmatched DCI name -> must NOT silently clear to None
+        dlg2 = ProductDialog(
+            manufacturers=[{"Manuf_ID": 1, "Manuf_Name": "LabA"}],
+            automates=[],
+            families=[{"Family_ID": 1, "Family_Name": "Antalgiques"}],
+            packaging_units=[{"Unit_Name": "Boîte"}],
+            dcis=dcis,
+            data={"Product_Name": "Produit Test", "DCI_ID": 1},
+        )
+        dlg2.dci_combo.setEditText("DCI Inexistante")
+        with patch.object(QMessageBox, "warning") as warn_mock:
+            dlg2.accept()
+            self.assertEqual(warn_mock.call_count, 1)
+            self.assertEqual(dlg2.result(), 0)
+            self.assertIsNone(dlg2.get_data())
+
     def test_batches_tab_dci_filter_and_search_without_sans_dci_option(self):
         class _Locations:
             def get_location_hierarchy(self):

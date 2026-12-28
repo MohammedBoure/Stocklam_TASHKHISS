@@ -1,7 +1,10 @@
 # ui/widgets/inventory/tabs_batches/_combos.py
 """
-تعبئة القوائم المنسدلة: العائلات، الماركات، الأتمتة
+تعبئة القوائم المنسدلة: العائلات، الماركات، الأتمتة، DCI
 """
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QCompleter
 
 
 def _adjust_combo_view_width(combo):
@@ -37,10 +40,6 @@ def populate_manufacturers(self):
         _adjust_combo_view_width(self.combo_manuf)
     except Exception:
         pass
-
-
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCompleter
 
 
 def populate_automates(self):

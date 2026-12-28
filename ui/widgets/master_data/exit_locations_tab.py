@@ -92,6 +92,8 @@ class ExitLocationsTab(QWidget):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.verticalHeader().setFixedWidth(36)
+        self.table.verticalHeader().setDefaultAlignment(Qt.AlignCenter)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setStyleSheet(
             "QTableWidget#exit_locations_table::item { padding: 4px 8px; }"

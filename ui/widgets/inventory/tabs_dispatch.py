@@ -540,10 +540,11 @@ class DispatchTab(QWidget):
             self.scan_timer.stop()
             return
         # Ne déclencher le timer de scan automatique que pour un code-barres
-        # (numérique pur ou correspondance exacte), afin de laisser l'autocomplétion
-        # par nom de produit ouverte pendant la saisie.
-        is_numeric_only = cleaned.replace("-", "").replace(" ", "").isdigit()
-        if is_numeric_only or self._find_exact_barcode_matches(cleaned):
+        # (série numérique >= 5 chiffres ou correspondance exacte), afin de laisser
+        # l'autocomplétion par nom ou court numéro ouverte pendant la saisie.
+        cleaned_digits = cleaned.replace("-", "").replace(" ", "")
+        is_numeric_barcode = cleaned_digits.isdigit() and len(cleaned_digits) >= 5
+        if is_numeric_barcode or self._find_exact_barcode_matches(cleaned):
             self.scan_timer.start(200)
         else:
             self.scan_timer.stop()

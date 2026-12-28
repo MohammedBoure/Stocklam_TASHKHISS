@@ -314,15 +314,55 @@ class ProductDialog(BaseDialog):
         else:
             self.temp_req_combo.setCurrentIndex(0) # الافتراضي Sec
 
+    def _resolve_dci_selection(self):
+        """Résout la DCI saisie/sélectionnée sans effacer silencieusement une saisie invalide."""
+        dci_text = self.dci_combo.currentText().strip()
+        if not dci_text:
+            return True, None
+        current_data = self.dci_combo.currentData()
+        if current_data is not None:
+            current_item_text = self.dci_combo.itemText(self.dci_combo.currentIndex()).strip()
+            if current_item_text.lower() == dci_text.lower():
+                return True, current_data
+        dci_lower = dci_text.lower()
+        for item in self.dcis:
+            if (item.get('DCI_Name') or '').strip().lower() == dci_lower:
+                return True, item.get('DCI_ID')
+        return False, None
+
+    def accept(self):
+        if not self.name_input.text().strip():
+            QMessageBox.warning(self, "Erreur", "Le nom du produit est obligatoire.")
+            self.name_input.setFocus()
+            return
+        dci_valid, _ = self._resolve_dci_selection()
+        if not dci_valid:
+            QMessageBox.warning(
+                self,
+                "DCI invalide",
+                "La DCI saisie ne correspond à aucune entrée existante.\n"
+                "Sélectionnez une DCI dans la liste, laissez le champ vide, "
+                "ou ajoutez-la d'abord dans Données de Base > DCI.",
+            )
+            self.dci_combo.setFocus()
+            return
+        super().accept()
+
     def get_data(self):
         """استرجاع البيانات من الواجهة لإرسالها للداتابيس"""
         product_name = self.name_input.text().strip()
         if not product_name:
             QMessageBox.warning(self, "Erreur", "Le nom du produit est obligatoire.")
             return None
-            
-        dci_text = self.dci_combo.currentText().strip()
-        dci_id = self.dci_combo.currentData() if dci_text else None
+
+        dci_valid, dci_id = self._resolve_dci_selection()
+        if not dci_valid:
+            QMessageBox.warning(
+                self,
+                "DCI invalide",
+                "La DCI saisie ne correspond à aucune entrée existante.",
+            )
+            return None
 
         return {
             "Product_Name": product_name,

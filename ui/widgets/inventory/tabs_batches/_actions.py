@@ -270,6 +270,9 @@ def open_quick_transfer(self, batch_data):
 
 def open_quick_consume(self, batch_data):
     """فتح نافذة الاستهلاك السريع وتنفيذ العملية"""
+    if not check_fefo_compliance(self, batch_data):
+        return
+
     exit_locations = _get_active_exit_locations(self)
     dialog = QuickConsumeDialog(batch_data, self, exit_locations=exit_locations)
 
@@ -279,8 +282,6 @@ def open_quick_consume(self, batch_data):
     qty = dialog.get_qty()
     exit_location_id = dialog.get_exit_location_id()
     try:
-        if not check_fefo_compliance(self, batch_data):
-            return
         success = self.manager.batches.direct_consume_batch_unit(
             batch_data['Batch_ID'], qty,
             user_id=get_current_user_id(self),

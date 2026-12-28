@@ -298,6 +298,7 @@ def export_to_pdf(self):
             'Valeur (DA)': 45,
             'PO': 35,
             'Emplacement': 45,
+            'DCI': 65,
         }
         col_widths = [base_widths.get(col, 45) for col in cols]
 
