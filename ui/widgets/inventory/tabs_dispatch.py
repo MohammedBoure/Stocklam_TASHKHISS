@@ -29,7 +29,10 @@ class BarcodeLineEdit(QLineEdit):
             Qt.Key_Egrave: "7", Qt.Key_Underscore: "8", Qt.Key_Ccedilla: "9",
             Qt.Key_Agrave: "0"
         }
-        if event.key() in azerty_map:
+        current_text = self.text()
+        has_letters = any(ch.isalpha() for ch in current_text)
+        has_modifiers = bool(event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+        if event.key() in azerty_map and not has_letters and not has_modifiers:
             self.insert(azerty_map[event.key()])
             event.accept()
         else:
@@ -517,11 +520,36 @@ class DispatchTab(QWidget):
         except Exception as e:
             logging.error(f"DispatchTab: Erreur pool load: {e}", exc_info=True)
 
+    def _find_exact_barcode_matches(self, raw_text):
+        clean_input = raw_text.strip().lower().replace("-", "")
+        if not clean_input:
+            return []
+        found = []
+        for b in self.all_inventory_pool:
+            if quantity_to_int(b.get('Quantity_Current', 0)) <= 0:
+                continue
+            internal = str(b.get('Internal_Barcode', '')).strip().lower().replace("-", "")
+            manuf = str(b.get('Barcode', '')).strip().lower().replace("-", "")
+            if clean_input == internal or clean_input == manuf:
+                found.append(b)
+        return found
+
     def on_text_changed(self, text):
-        if not text.strip(): return
-        self.scan_timer.start(200)
+        cleaned = text.strip()
+        if not cleaned:
+            self.scan_timer.stop()
+            return
+        # Ne déclencher le timer de scan automatique que pour un code-barres
+        # (numérique pur ou correspondance exacte), afin de laisser l'autocomplétion
+        # par nom de produit ouverte pendant la saisie.
+        is_numeric_only = cleaned.replace("-", "").replace(" ", "").isdigit()
+        if is_numeric_only or self._find_exact_barcode_matches(cleaned):
+            self.scan_timer.start(200)
+        else:
+            self.scan_timer.stop()
 
     def on_completer_activated(self, text):
+        self.scan_timer.stop()
         batch = self.search_map.get(text)
         if batch:
             self.add_to_table([batch])
@@ -530,26 +558,33 @@ class DispatchTab(QWidget):
             self.barcode_input.setFocus()
 
     def process_scan_buffer(self):
+        raw_text = self.barcode_input.text().strip().lower()
+        if not raw_text:
+            return
+
+        # 1. Priorité à la correspondance exacte par code-barres
+        found_batches = self._find_exact_barcode_matches(raw_text)
+
+        # 2. Sinon, recherche par nom de produit ou numéro de lot
+        if not found_batches:
+            name_matches = [
+                b for b in self.all_inventory_pool
+                if quantity_to_int(b.get('Quantity_Current', 0)) > 0
+                and (
+                    raw_text in str(b.get('Product_Name', '')).lower()
+                    or raw_text in str(b.get('Lot_Number', '')).lower()
+                )
+            ]
+            unique_products = {b.get('Product_ID') for b in name_matches}
+            if len(unique_products) == 1:
+                found_batches = name_matches
+            elif len(unique_products) > 1:
+                # Laisser la liste de suggestions ouverte pour que l'utilisateur choisisse
+                self.completer.complete()
+                return
+
         if self.completer.popup().isVisible():
             self.completer.popup().hide()
-
-        raw_text = self.barcode_input.text().strip().lower()
-        if not raw_text: return
-
-        found_batches = []
-        clean_input = raw_text.replace("-", "")
-
-        for b in self.all_inventory_pool:
-            if quantity_to_int(b.get('Quantity_Current', 0)) <= 0: continue
-
-            internal = str(b.get('Internal_Barcode', '')).strip().lower()
-            manuf = str(b.get('Barcode', '')).strip().lower()
-            
-            clean_internal = internal.replace("-", "")
-            clean_manuf = manuf.replace("-", "")
-            
-            if clean_input == clean_internal or clean_input == clean_manuf:
-                found_batches.append(b)
 
         if found_batches:
             self.add_to_table(found_batches)
