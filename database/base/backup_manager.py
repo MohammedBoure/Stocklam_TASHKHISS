@@ -88,6 +88,23 @@ class BackupManagerMixin:
         return f"`{str(identifier).replace('`', '``')}`"
 
     @staticmethod
+    def _order_tables_for_import(table_names):
+        tables_by_lower = {table.lower(): table for table in table_names}
+        ordered = [
+            tables_by_lower[t.lower()]
+            for t in TABLE_IMPORT_ORDER
+            if t.lower() in tables_by_lower
+        ]
+        ordered_lower = {table.lower() for table in ordered}
+        remaining = [table for table in table_names if table.lower() not in ordered_lower]
+        return ordered + remaining
+
+    def _get_table_columns(self, cursor, table_name):
+        cursor.execute(f"SHOW COLUMNS FROM {self._quote_identifier(table_name)}")
+        rows = cursor.fetchall()
+        return [row[0] for row in rows], {row[0]: row[1] for row in rows}
+
+    @staticmethod
     def _normalize_mysql_temporal_value(value, column_type):
         if value == '<NULL>' or pd.isna(value) or value == 'NaT' or value == '':
             return None
@@ -154,12 +171,8 @@ class BackupManagerMixin:
             if not all_db_tables:
                 return False, "قاعدة البيانات فارغة، لا توجد جداول لتصديرها."
 
-            tables_to_export = [tbl for tbl in TABLE_IMPORT_ORDER if tbl in all_db_tables]
-            for tbl in all_db_tables:
-                if tbl not in tables_to_export:
-                    tables_to_export.append(tbl)
-
-            exported_count = 0
+            tables_to_export = self._order_tables_for_import(all_db_tables)
+            failed_tables = []
 
             for table_name in tables_to_export:
                 csv_path = os.path.join(temp_dir, f"{table_name}.csv")
@@ -178,21 +191,21 @@ class BackupManagerMixin:
                             df[col] = df[col].dt.strftime('%Y-%m-%d %H:%M:%S').replace('NaT', None)
 
                         df.to_csv(csv_path, index=False, encoding='utf-8', na_rep='<NULL>')
-                        exported_count += 1
                         logging.info(f"✅ Exported table: {table_name} ({len(df)} rows)")
 
                 except Exception as e:
-                    logging.warning(f"⚠️ Could not backup table {table_name}: {e}")
+                    logging.error(f"❌ Failed to backup table {table_name}: {e}")
+                    failed_tables.append(f"{table_name}: {e}")
 
-            if exported_count >= 0:
-                with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                    for root, _, files in os.walk(temp_dir):
-                        for file in files:
-                            zipf.write(os.path.join(root, file), file)
+            if failed_tables:
+                return False, "فشل تصدير الجداول التالية (تم إلغاء النسخة الاحتياطية): " + " | ".join(failed_tables)
 
-                return True, f"تم إنشاء النسخة الاحتياطية بنجاح: {os.path.basename(output_zip_path)}"
-            else:
-                return False, "فشل تصدير أي بيانات."
+            with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                for root, _, files in os.walk(temp_dir):
+                    for file in files:
+                        zipf.write(os.path.join(root, file), file)
+
+            return True, f"تم إنشاء النسخة الاحتياطية بنجاح: {os.path.basename(output_zip_path)}"
 
         except Exception as e:
             logging.error(f"❌ Backup failed: {e}")
@@ -210,11 +223,15 @@ class BackupManagerMixin:
 
     def restore_database_csv(self, input_zip_path, password=None):
         """
-        استعادة آمنة: لا تقوم بمسح البيانات إلا إذا كان الملف البديل يحتوي على بيانات فعلاً.
+        استعادة ذرية وآمنة من CSV:
+        - ترفض النسخة الفارغة كلياً دون مسح أي بيانات.
+        - تفرغ الجداول التي لها ملف CSV صالح فارغ (رأس أعمدة بدون صفوف) لتطابق اللقطة وتمنع بقايا البيانات القديمة.
+        - تتراجع بالكامل (rollback) وتُرجع فشلاً عند أي خطأ في القراءة أو التفريغ أو الإدراج.
         """
         temp_dir = 'temp_restore_csv'
         conn = None
         cursor = None
+        fk_disabled = False
         try:
             if os.path.exists(temp_dir):
                 shutil.rmtree(temp_dir)
@@ -229,14 +246,19 @@ class BackupManagerMixin:
             conn.start_transaction()
             cursor = conn.cursor()
             cursor.execute("SET FOREIGN_KEY_CHECKS = 0;")
+            fk_disabled = True
 
             cursor.execute("SHOW TABLES")
             existing_db_tables = [row[0] for row in cursor.fetchall()]
             existing_table_by_lower = {table.lower(): table for table in existing_db_tables}
 
             backup_files = [f for f in os.listdir(temp_dir) if f.lower().endswith('.csv')]
-            csv_file_by_table = {}
-            tables_to_restore_data = []
+            if not backup_files:
+                conn.rollback()
+                return False, "لا توجد ملفات CSV داخل هذه النسخة الاحتياطية."
+
+            prepared_tables = {}
+            total_rows = 0
 
             logging.info("🔍 Pre-checking backup files...")
 
@@ -249,111 +271,80 @@ class BackupManagerMixin:
 
                 csv_path = os.path.join(temp_dir, file_name)
                 try:
-                    df_check = pd.read_csv(csv_path, nrows=1)
-                    if df_check.empty:
-                        logging.warning(
-                            f"⚠️ Backup file for '{table_name}' is EMPTY. "
-                            f"Skipping restore for this table to preserve current data."
-                        )
-                        continue
-                    tables_to_restore_data.append(table_match)
-                    csv_file_by_table[table_match] = csv_path
-                except Exception as e:
-                    logging.warning(f"⚠️ Error checking file {file_name}: {e}")
-                    continue
-
-            if not tables_to_restore_data:
-                logging.warning("🛑 No data found in the backup file. Operation aborted to protect database.")
-                cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
-                return False, "ملف النسخة الاحتياطية فارغ! لم يتم تغيير أي شيء في قاعدة البيانات."
-
-            logging.info(f"🧹 Cleaning existing data for {len(tables_to_restore_data)} tables...")
-
-            for table_to_clean in tables_to_restore_data:
-                try:
-                    cursor.execute(f"DELETE FROM {self._quote_identifier(table_to_clean)}")
-                    logging.info(f"   - Cleared table: {table_to_clean}")
-                except Exception as e:
-                    logging.warning(f"   - Failed to clear {table_to_clean}: {e}")
-
-            logging.info("📥 Restoring data...")
-
-            tables_by_lower = {table.lower(): table for table in tables_to_restore_data}
-            ordered_tables = [
-                tables_by_lower[t.lower()]
-                for t in TABLE_IMPORT_ORDER
-                if t.lower() in tables_by_lower
-            ]
-            ordered_lower = {table.lower() for table in ordered_tables}
-            remaining_tables = [
-                table for table in tables_to_restore_data
-                if table.lower() not in ordered_lower
-            ]
-            final_restore_list = ordered_tables + remaining_tables
-
-            for table_name in final_restore_list:
-                csv_file = csv_file_by_table.get(table_name)
-                if not csv_file:
-                    continue
-                try:
                     df = pd.read_csv(
-                        csv_file, keep_default_na=False, na_values=['<NULL>', 'nan', 'NaN']
+                        csv_path, keep_default_na=False, na_values=['<NULL>', 'nan', 'NaN']
                     )
-                except Exception:
-                    continue
+                except Exception as e:
+                    conn.rollback()
+                    return False, f"تعذرت قراءة ملف النسخة الاحتياطية '{file_name}': {e}"
 
                 df = df.replace({np.nan: None})
                 df.columns = df.columns.astype(str)
                 df = df.loc[:, ~df.columns.str.contains('^Unnamed', na=False)]
 
-                with self.engine.connect() as conn_inner:
-                    try:
-                        result = conn_inner.execute(text(f"SHOW COLUMNS FROM {self._quote_identifier(table_name)}"))
-                        db_column_rows = result.fetchall()
-                        db_columns = [row[0] for row in db_column_rows]
-                        db_column_types = {row[0]: row[1] for row in db_column_rows}
-                    except Exception:
-                        continue
-
+                db_columns, db_column_types = self._get_table_columns(cursor, table_match)
                 common_cols = [col for col in df.columns if col in db_columns]
                 if not common_cols:
+                    conn.rollback()
+                    return False, f"أعمدة ملف '{file_name}' لا تطابق بنية الجدول '{table_match}'."
+
+                prepared_tables[table_match] = (df[common_cols], common_cols, db_column_types)
+                total_rows += len(df)
+
+            if not prepared_tables or total_rows == 0:
+                logging.warning("🛑 No data found in the backup file. Operation aborted to protect database.")
+                conn.rollback()
+                return False, "ملف النسخة الاحتياطية فارغ! لم يتم تغيير أي شيء في قاعدة البيانات."
+
+            final_restore_list = self._order_tables_for_import(list(prepared_tables.keys()))
+            logging.info(f"🧹 Cleaning existing data for {len(final_restore_list)} tables...")
+
+            for table_to_clean in final_restore_list:
+                cursor.execute(f"DELETE FROM {self._quote_identifier(table_to_clean)}")
+                logging.info(f"   - Cleared table: {table_to_clean}")
+
+            logging.info("📥 Restoring data...")
+
+            batch_size = 1000
+            for table_name in final_restore_list:
+                df, common_cols, db_column_types = prepared_tables[table_name]
+                if df.empty:
+                    logging.info(f"⚪ Table {table_name} is empty in backup; cleared to match snapshot.")
                     continue
 
-                df = df[common_cols]
-                cols = ",".join([f"`{col}`" for col in common_cols])
+                cols = ",".join([self._quote_identifier(col) for col in common_cols])
                 placeholders = ",".join(["%s"] * len(common_cols))
                 sql = f"INSERT INTO {self._quote_identifier(table_name)} ({cols}) VALUES ({placeholders})"
 
                 cleaned_data = []
                 for row in df.values.tolist():
-                    new_row = []
-                    for col, val in zip(common_cols, row):
-                        normalized_val = self._normalize_mysql_temporal_value(
-                            val, db_column_types.get(col)
-                        )
-                        if normalized_val is None:
-                            new_row.append(None)
-                        else:
-                            new_row.append(normalized_val)
+                    new_row = [
+                        self._normalize_mysql_temporal_value(val, db_column_types.get(col))
+                        for col, val in zip(common_cols, row)
+                    ]
                     cleaned_data.append(tuple(new_row))
 
-                batch_size = 1000
                 for i in range(0, len(cleaned_data), batch_size):
-                    batch = cleaned_data[i:i + batch_size]
-                    cursor.executemany(sql, batch)
+                    cursor.executemany(sql, cleaned_data[i:i + batch_size])
 
                 logging.info(f"✅ Restored {len(cleaned_data)} rows to {table_name}")
 
             cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
+            fk_disabled = False
             conn.commit()
-            return True, "Database restored successfully (Empty files were skipped)."
+            return True, "تمت استعادة قاعدة البيانات بنجاح (شملت تصفير الجداول الفارغة في النسخة)."
 
         except Exception as e:
             if conn:
                 conn.rollback()
             logging.error(f"❌ Restore failed: {e}")
-            return False, str(e)
+            return False, f"فشلت عملية الاستعادة وتم التراجع عنها: {e}"
         finally:
+            if cursor and fk_disabled:
+                try:
+                    cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
+                except Exception:
+                    pass
             if cursor:
                 cursor.close()
             if conn and conn.is_connected():
@@ -377,14 +368,22 @@ class BackupManagerMixin:
                 inspector = sa_inspect(self.engine)
                 all_db_tables = inspector.get_table_names()
 
-                for table_name in all_db_tables:
+                if not all_db_tables:
+                    return False, "قاعدة البيانات فارغة، لا توجد جداول لتصديرها."
+
+                failed_tables = []
+                for table_name in self._order_tables_for_import(all_db_tables):
                     excel_path = os.path.join(temp_dir, f"{table_name}.xlsx")
                     try:
                         df = pd.read_sql(text(f"SELECT * FROM `{table_name}`"), conn)
                         df.to_excel(excel_path, index=False, engine='openpyxl')
                         logging.info(f"✅ Exported: {table_name}")
                     except Exception as e:
-                        logging.warning(f"⚠️ Could not backup table {table_name}: {e}")
+                        logging.error(f"❌ Failed to backup table {table_name}: {e}")
+                        failed_tables.append(f"{table_name}: {e}")
+
+            if failed_tables:
+                return False, "فشل تصدير الجداول التالية (تم إلغاء النسخة الاحتياطية): " + " | ".join(failed_tables)
 
             with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
                 for root, _, files in os.walk(temp_dir):
@@ -405,10 +404,15 @@ class BackupManagerMixin:
 
     def restore_database_excel(self, input_zip_path, password=None):
         """
-        استعادة قاعدة البيانات من ملفات Excel مع معالجة ذكية للقيم الفارغة (NULL).
+        استعادة ذرية وآمنة من Excel:
+        - توحد الترتيب عبر TABLE_IMPORT_ORDER وتطابق common_cols وتطبيع التواريخ مثل CSV.
+        - تفرغ الجداول الفارغة الصالحة لتطابق اللقطة وترفض النسخة الفارغة كلياً.
+        - تتراجع بالكامل (rollback) وتُرجع فشلاً عند أي خطأ في أي جدول.
         """
         temp_dir = 'temp_restore_excel'
         conn = None
+        cursor = None
+        fk_disabled = False
         try:
             if os.path.exists(temp_dir):
                 shutil.rmtree(temp_dir)
@@ -418,85 +422,112 @@ class BackupManagerMixin:
             if not extracted:
                 return False, extract_msg
 
-            conn = self.get_raw_connection()
-            conn.start_transaction()
-            cursor = conn.cursor()
-            cursor.execute("SET FOREIGN_KEY_CHECKS = 0;")
-
-            excel_files = [f for f in os.listdir(temp_dir) if f.endswith('.xlsx')]
+            excel_files = [f for f in os.listdir(temp_dir) if f.lower().endswith('.xlsx')]
             if not excel_files:
-                csv_files = [f for f in os.listdir(temp_dir) if f.endswith('.csv')]
-                cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
-                conn.rollback()
+                csv_files = [f for f in os.listdir(temp_dir) if f.lower().endswith('.csv')]
                 if csv_files:
                     return False, "This backup contains CSV files. Use restore_database_backup for automatic restore."
                 return False, "No Excel files were found in this backup."
 
-            EXCEL_IMPORT_ORDER = [
-                'Users', 'Company_Settings', 'Company_Stamps', 'Location_Types', 'Product_Families', 'DCI', 'Packaging_Units',
-                'Manufacturers', 'Suppliers', 'External_Partners', 'Locations', 'Automates', 'Waste_Reasons', 'Exit_Locations',
-                'Products_Master', 'Product_Documents', 'Purchase_Orders', 'PO_Details',
-                'Reception_Log', 'Reception_Details', 'Inventory_Batches',
-                'Inventory_Count_Sessions', 'Inventory_Count_Lines', 'Inventory_Count_Scans',
-                'Active_Containers', 'External_Transfer_Log', 'External_Transfer_Details', 'Stock_Movement_Log',
-                'Supplier_Credit_Notes', 'Credit_Note_Details', 'Supplier_Payments', 'SystemLogs'
-            ]
+            conn = self.get_raw_connection()
+            self._drop_inventory_global_barcode_unique(conn)
+            conn.start_transaction()
+            cursor = conn.cursor()
+            cursor.execute("SET FOREIGN_KEY_CHECKS = 0;")
+            fk_disabled = True
 
-            ordered_files = [f"{t}.xlsx" for t in EXCEL_IMPORT_ORDER if f"{t}.xlsx" in excel_files]
-            other_files = [f for f in excel_files if f not in ordered_files]
+            cursor.execute("SHOW TABLES")
+            existing_db_tables = [row[0] for row in cursor.fetchall()]
+            existing_table_by_lower = {table.lower(): table for table in existing_db_tables}
 
-            for file_name in (ordered_files + other_files):
-                table_name = file_name.replace('.xlsx', '')
+            prepared_tables = {}
+            total_rows = 0
+
+            for file_name in excel_files:
+                table_name = os.path.splitext(file_name)[0]
+                table_match = existing_table_by_lower.get(table_name.lower())
+                if not table_match:
+                    logging.warning(f"Backup file '{file_name}' does not match an existing table. Skipping.")
+                    continue
+
                 file_path = os.path.join(temp_dir, file_name)
-
                 try:
                     df = pd.read_excel(file_path, engine='openpyxl')
+                except Exception as e:
+                    conn.rollback()
+                    return False, f"تعذرت قراءة ملف النسخة الاحتياطية '{file_name}': {e}"
 
-                    df.columns = df.columns.astype(str)
-                    df = df.loc[:, ~df.columns.str.contains('^Unnamed', na=False)]
+                df.columns = df.columns.astype(str)
+                df = df.loc[:, ~df.columns.str.contains('^Unnamed', na=False)]
 
-                    if df.empty:
-                        logging.info(f"⚪ Skipping empty table: {table_name}")
-                        continue
+                db_columns, db_column_types = self._get_table_columns(cursor, table_match)
+                common_cols = [col for col in df.columns if col in db_columns]
+                if not common_cols:
+                    conn.rollback()
+                    return False, f"أعمدة ملف '{file_name}' لا تطابق بنية الجدول '{table_match}'."
 
-                    cursor.execute(f"DELETE FROM `{table_name}`")
+                prepared_tables[table_match] = (df[common_cols], common_cols, db_column_types)
+                total_rows += len(df)
 
-                    cleaned_data = []
-                    for _, row_data in df.iterrows():
-                        row_list = []
-                        for col in df.columns:
-                            val = row_data[col]
-                            if col == 'Lot_Number' and (pd.isna(val) or str(val).strip() == ''):
-                                row_list.append("NON_DEFINI")
-                            elif pd.isna(val) or str(val).strip() == 'None' or str(val).strip() == 'NaT':
-                                row_list.append(None)
-                            else:
-                                row_list.append(val)
-                        cleaned_data.append(tuple(row_list))
+            if not prepared_tables or total_rows == 0:
+                logging.warning("🛑 No data found in the Excel backup. Operation aborted to protect database.")
+                conn.rollback()
+                return False, "ملف النسخة الاحتياطية فارغ! لم يتم تغيير أي شيء في قاعدة البيانات."
 
-                    cols_str = ", ".join([f"`{c}`" for c in df.columns])
-                    placeholders = ", ".join(["%s"] * len(df.columns))
-                    sql = f"INSERT INTO `{table_name}` ({cols_str}) VALUES ({placeholders})"
+            ordered_tables = self._order_tables_for_import(list(prepared_tables.keys()))
+            for table_to_clean in ordered_tables:
+                cursor.execute(f"DELETE FROM {self._quote_identifier(table_to_clean)}")
+                logging.info(f"   - Cleared table: {table_to_clean}")
 
-                    if cleaned_data:
-                        cursor.executemany(sql, cleaned_data)
-                        logging.info(f"✅ Restored {len(cleaned_data)} rows to {table_name}")
+            batch_size = 1000
+            for table_name in ordered_tables:
+                df, common_cols, db_column_types = prepared_tables[table_name]
+                if df.empty:
+                    logging.info(f"⚪ Table {table_name} is empty in backup; cleared to match snapshot.")
+                    continue
 
-                except Exception as table_err:
-                    logging.error(f"❌ Error restoring table {table_name}: {table_err}")
+                cleaned_data = []
+                for row_data in df.values.tolist():
+                    row_list = []
+                    for col, val in zip(common_cols, row_data):
+                        if col == 'Lot_Number' and (pd.isna(val) or str(val).strip() == ''):
+                            row_list.append("NON_DEFINI")
+                        elif pd.isna(val) or str(val).strip() in {'None', 'NaT'}:
+                            row_list.append(None)
+                        else:
+                            row_list.append(
+                                self._normalize_mysql_temporal_value(val, db_column_types.get(col))
+                            )
+                    cleaned_data.append(tuple(row_list))
+
+                cols_str = ", ".join([self._quote_identifier(c) for c in common_cols])
+                placeholders = ", ".join(["%s"] * len(common_cols))
+                sql = f"INSERT INTO {self._quote_identifier(table_name)} ({cols_str}) VALUES ({placeholders})"
+
+                for i in range(0, len(cleaned_data), batch_size):
+                    cursor.executemany(sql, cleaned_data[i:i + batch_size])
+                logging.info(f"✅ Restored {len(cleaned_data)} rows to {table_name}")
 
             cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
+            fk_disabled = False
             conn.commit()
             logging.info("🚀 Database restoration completed successfully.")
-            return True, "تمت استعادة قاعدة البيانات بنجاح من ملفات Excel."
+            return True, "تمت استعادة قاعدة البيانات بنجاح من ملفات Excel (شملت تصفير الجداول الفارغة في النسخة)."
 
         except Exception as e:
             if conn:
                 conn.rollback()
             logging.error(f"❌ Global Restore Failure: {e}")
-            return False, f"فشلت عملية الاستعادة: {str(e)}"
+            return False, f"فشلت عملية الاستعادة وتم التراجع عنها: {str(e)}"
 
         finally:
+            if cursor and fk_disabled:
+                try:
+                    cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
+                except Exception:
+                    pass
+            if cursor:
+                cursor.close()
             if conn and conn.is_connected():
                 conn.close()
             if os.path.exists(temp_dir):
@@ -625,7 +656,12 @@ class BackupManagerMixin:
 
             with self.engine.connect() as conn_sa:
                 inspector = sqlalchemy.inspect(self.engine)
-                for table_name in inspector.get_table_names():
+                all_db_tables = inspector.get_table_names()
+                if not all_db_tables:
+                    return False, "قاعدة البيانات فارغة، لا توجد جداول لتصديرها."
+
+                failed_tables = []
+                for table_name in self._order_tables_for_import(all_db_tables):
                     try:
                         df = pd.read_sql_query(text(f"SELECT * FROM `{table_name}`"), conn_sa)
                         
@@ -636,7 +672,11 @@ class BackupManagerMixin:
                                 
                         df.to_csv(os.path.join(temp_csv_dir, f"{table_name}.csv"), index=False, encoding='utf-8', na_rep='<NULL>')
                     except Exception as e:
-                        logging.warning(f"⚠️ Export error {table_name}: {e}")
+                        logging.error(f"❌ Export error {table_name}: {e}")
+                        failed_tables.append(f"{table_name}: {e}")
+
+            if failed_tables:
+                return False, "فشل تصدير الجداول التالية (تم إلغاء النسخة الاحتياطية): " + " | ".join(failed_tables)
 
             if password:
                 if not has_pyzipper:

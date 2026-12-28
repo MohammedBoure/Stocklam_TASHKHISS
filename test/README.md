@@ -6,6 +6,7 @@ Automated unit and integration tests for StockLam / MODERNSTOCK / TASHKHISS.
 
 - `__init__.py`: Package marker for Python test discovery.
 - `test_ai_forecasting.py`: Tests for AI consumption forecasting utilities.
+- `test_backup_manager.py`: Tests for CSV/Excel/multi-path backup error propagation, empty table snapshot clearing, schema column matching, temporal normalization, and atomic rollback on restore failure.
 - `test_billing_manual_lines.py`: Tests for manual text lines and barcode billing behavior.
 - `test_billing_unit_price_ttc.py`: Tests for TTC unit price calculations in billing transfers.
 - `test_branding.py`: Tests for brand registry, aliases, `tashkhiss` assets, PyInstaller brand resolution, and branded UI metadata.
