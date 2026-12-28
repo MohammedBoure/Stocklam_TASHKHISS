@@ -21,12 +21,6 @@ from .system_logs_tab import SystemLogsTab
 from .lab_info_tab import LabInfoTab
 from .auto_backup_tab import AutoBackupTab
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[logging.StreamHandler(sys.stdout)]
-)
-
 def get_external_path(filename):
     """توحيد مسار الحفظ ليتطابق بنسبة 100% مع مسارات البرنامج الرئيسية"""
     if hasattr(sys, '_MEIPASS'):

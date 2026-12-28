@@ -302,6 +302,69 @@ class BackupManagerTests(unittest.TestCase):
             self.assertIn("Stock_Movement_Log", msg_fail)
             self.assertEqual(cursor_fail.fk_checks_history[-1], 1)
 
+    def test_auto_backup_logs_errors_to_app_log_file(self):
+        import importlib
+        import logging
+        import sys
+        from database.auto_backup_worker import AutoBackupWorker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_logs_dir = os.path.join(tmp, "logs")
+            expected_log_path = os.path.join(fake_logs_dir, "app.log")
+            original_handlers = list(logging.getLogger().handlers)
+            original_main = sys.modules.pop("main", None)
+            old_excepthook = sys.excepthook
+            try:
+                with patch.object(sys, "argv", ["main.py"]), \
+                     patch("database.base.get_external_path", return_value=fake_logs_dir):
+                    main_mod = importlib.import_module("main")
+                    self.assertEqual(main_mod.log_file_path, expected_log_path)
+
+                    # Simulate settings_tab import NOT stripping handlers & auto-backup failure logging
+                    class _FailingDB:
+                        def create_multi_backup(self, paths, pwd, is_auto=True, max_auto_backups=5):
+                            return False, "Exit_Locations: permission denied"
+
+                    class _FakeStore:
+                        def load_general(self):
+                            return {
+                                "auto_backup_enabled": True,
+                                "auto_backup_interval": 0,
+                                "backup_paths": [tmp],
+                                "auto_backup_password": "",
+                                "auto_backup_max_files": 5,
+                            }
+
+                    class _FakeDM:
+                        db = _FailingDB()
+
+                    class _OneShotWorker(AutoBackupWorker):
+                        def _sleep_check(self, seconds):
+                            self.running = False
+
+                    with patch("database.auto_backup_worker.get_local_settings_store", return_value=_FakeStore()):
+                        _OneShotWorker(_FakeDM()).run()
+
+                    for h in logging.getLogger().handlers:
+                        if hasattr(h, "flush"):
+                            h.flush()
+
+                    self.assertTrue(os.path.exists(expected_log_path))
+                    with open(expected_log_path, encoding="utf-8") as log_fh:
+                        content = log_fh.read()
+                    self.assertIn("Auto-backup issue: Exit_Locations: permission denied", content)
+            finally:
+                for h in list(logging.getLogger().handlers):
+                    if h not in original_handlers:
+                        logging.getLogger().removeHandler(h)
+                        h.close()
+                for h in original_handlers:
+                    if h not in logging.getLogger().handlers:
+                        logging.getLogger().addHandler(h)
+                sys.excepthook = old_excepthook
+                if original_main is not None:
+                    sys.modules["main"] = original_main
+
 
 if __name__ == "__main__":
     unittest.main()

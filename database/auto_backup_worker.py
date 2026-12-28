@@ -48,14 +48,14 @@ class AutoBackupWorker(QThread):
                 if success:
                     logging.info(f"✅ Auto-backup success: {msg}")
                 else:
-                    logging.warning(f"⚠️ Auto-backup issue: {msg}")
+                    logging.error(f"❌ Auto-backup issue: {msg}")
 
                 # 4. النوم للفترة المحددة في الإعدادات (تحويل الدقائق إلى ثواني)
                 sleep_seconds = int(interval_mins * 60)
                 self._sleep_check(sleep_seconds)
 
             except Exception as e:
-                logging.error(f"❌ Critical error in auto-backup thread: {e}")
+                logging.error(f"❌ Critical error in auto-backup thread: {e}", exc_info=True)
                 self._sleep_check(60) # راحة دقيقة في حال حدوث خطأ كارثي لتجنب تجميد المعالج
                 
     def _sleep_check(self, seconds):

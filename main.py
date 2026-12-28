@@ -52,24 +52,34 @@ from tools.mobile_barcode_bridge import MobileBarcodeBridge
 # =========================================================================
 os.environ["QT_LOGGING_RULES"] = "*.warning=false"
 
-# مسار ملف السجل
-if getattr(sys, "frozen", False):
-    _runtime_data_dir = os.path.join(
-        os.getenv("LOCALAPPDATA") or os.path.expanduser("~"),
-        branding.get_organization_name(),
-    )
-    os.makedirs(_runtime_data_dir, exist_ok=True)
-else:
-    _runtime_data_dir = os.path.abspath(".")
-log_file_path = os.path.join(_runtime_data_dir, "app.log")
+# مسار ملف السجل بجانب ملفات البرنامج (مع مسار احتياطي فقط عند عدم صلاحية الكتابة)
+def _build_file_handler():
+    candidates = [
+        get_external_path("logs"),
+        os.path.join(
+            os.getenv("LOCALAPPDATA") or os.path.expanduser("~"),
+            branding.get_organization_name(),
+            "logs",
+        ),
+    ]
+    last_error = None
+    for log_dir in candidates:
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+            path = os.path.join(log_dir, "app.log")
+            handler = RotatingFileHandler(
+                path,
+                maxBytes=5 * 1024 * 1024,  # 5 MB
+                backupCount=3,
+                encoding='utf-8',
+            )
+            return path, handler
+        except OSError as exc:
+            last_error = exc
+    raise last_error
 
-# تدوير السجلات: 5 ميجابايت كحد أقصى، مع الاحتفاظ بـ 3 نسخ قديمة
-file_handler = RotatingFileHandler(
-    log_file_path, 
-    maxBytes=5 * 1024 * 1024, # 5 MB
-    backupCount=3,
-    encoding='utf-8'
-)
+
+log_file_path, file_handler = _build_file_handler()
 console_handler = logging.StreamHandler(sys.stdout)
 
 # تنسيق السجل
@@ -79,7 +89,8 @@ console_handler.setFormatter(formatter)
 
 logging.basicConfig(
     level=logging.INFO,
-    handlers=[file_handler, console_handler]
+    handlers=[file_handler, console_handler],
+    force=True,
 )
 logger = logging.getLogger(__name__)
 
