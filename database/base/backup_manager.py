@@ -433,7 +433,7 @@ class BackupManagerMixin:
                 return False, "No Excel files were found in this backup."
 
             EXCEL_IMPORT_ORDER = [
-                'Users', 'Company_Settings', 'Company_Stamps', 'Location_Types', 'Product_Families', 'Packaging_Units',
+                'Users', 'Company_Settings', 'Company_Stamps', 'Location_Types', 'Product_Families', 'DCI', 'Packaging_Units',
                 'Manufacturers', 'Suppliers', 'External_Partners', 'Locations', 'Automates', 'Waste_Reasons', 'Exit_Locations',
                 'Products_Master', 'Product_Documents', 'Purchase_Orders', 'PO_Details',
                 'Reception_Log', 'Reception_Details', 'Inventory_Batches',

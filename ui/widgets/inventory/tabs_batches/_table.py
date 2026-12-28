@@ -310,6 +310,7 @@ def _fill_row(table, r, b, hide_fin):
     if reclamation:
         rec_item.setIcon(get_reclamation_icon())
     table.setItem(r, 16, rec_item)
+    table.setItem(r, 17, _make_item(b.get('DCI_Name') or '---', bg_color=bg_color))
     
     # تعيين الهيدر العمودي (رقم الصف وأيقونة الشكوى إذا وجدت)
     v_header_item = QTableWidgetItem(str(r + 1))
@@ -333,7 +334,7 @@ COL_MAP = {
     10: 'Family_Name',          11: 'Manuf_Name',
     12: 'Automate_Name',        13: 'Supplier_Name',
     14: 'PO_ID',                15: 'Date_Received',
-    16: 'Reception_Note'
+    16: 'Reception_Note',       17: 'DCI_Name'
 }
 
 NUMERIC_COLS = {1, 4, 6}

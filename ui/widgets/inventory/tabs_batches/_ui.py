@@ -61,21 +61,33 @@ def _build_left_filters(self):
     left_layout = QVBoxLayout()
     left_layout.setSpacing(8)
 
-    # الصف 1: بحث نصي + موقع
+    # الصف 1: بحث نصي + DCI + موقع
     row1 = QHBoxLayout()
     self.search_input = QLineEdit()
-    self.search_input.setPlaceholderText("🔎 Produit, Code-barres, Lot...")
+    self.search_input.setPlaceholderText("🔎 Produit, DCI, Code-barres, Lot...")
     self.search_input.setClearButtonEnabled(True)
     self.search_input.returnPressed.connect(self.load_data)
     self.search_input.textChanged.connect(self.apply_filters_local)
+
+    self.combo_dci = QComboBox()
+    self.combo_dci.setObjectName("batches_dci_filter")
+    self.combo_dci.setEditable(True)
+    self.combo_dci.setInsertPolicy(QComboBox.NoInsert)
+    self.combo_dci.setMinimumWidth(185)
+    self.combo_dci.lineEdit().setPlaceholderText("DCI (recherche)...")
+    self.combo_dci.lineEdit().setClearButtonEnabled(True)
+    self.populate_dcis()
+    self.combo_dci.currentIndexChanged.connect(self.apply_filters_local)
+    self.combo_dci.lineEdit().textChanged.connect(self.apply_filters_local)
 
     self.loc_filter = LocationTreeComboBox(self.manager.locations)
     self.loc_filter.setPlaceholderText("📍 Emplacement")
     self.loc_filter.setMinimumWidth(190)
     self.loc_filter.currentIndexChanged.connect(self.apply_filters_local)
 
-    row1.addWidget(self.search_input)
-    row1.addWidget(self.loc_filter)
+    row1.addWidget(self.search_input, 2)
+    row1.addWidget(self.combo_dci, 1)
+    row1.addWidget(self.loc_filter, 1)
     left_layout.addLayout(row1)
 
     # الصف 2: القوائم المنسدلة
@@ -222,7 +234,7 @@ def _build_table(self):
         "Qté Init.", "Code-Barres", "Prix U. HT", "Prix U. TTC",
         "Valeur (DA)", "Emplacement", "Famille", "Marque",
         "Automate", "Fournisseur", "Ref PO", "Date Entrée",
-        "Réclamation"
+        "Réclamation", "DCI"
     ]
     self.table.setColumnCount(len(cols))
     self.table.setHorizontalHeaderLabels(cols)

@@ -43,7 +43,7 @@ from ._actions      import (
 from ._export       import (
     print_batch_label, export_to_excel, export_to_pdf, get_table_data,
 )
-from ._combos       import populate_families, populate_manufacturers, populate_automates
+from ._combos       import populate_families, populate_manufacturers, populate_automates, populate_dcis
 from ._context_menu import show_context_menu
 from ._permissions  import apply_role_permissions
 
@@ -92,6 +92,8 @@ class BatchesTab(QWidget):
         except Exception as e:
             logging.error(f"Error applying permissions in showEvent: {e}")
         now = time.monotonic()
+        if hasattr(self, 'populate_dcis'):
+            self.populate_dcis()
         if not self.all_data or (now - self._last_load_monotonic) >= self._auto_reload_interval_seconds:
             self.load_data()
 
@@ -141,6 +143,7 @@ class BatchesTab(QWidget):
     populate_families      = populate_families
     populate_manufacturers = populate_manufacturers
     populate_automates     = populate_automates
+    populate_dcis          = populate_dcis
 
     # قائمة السياق
     show_context_menu = show_context_menu

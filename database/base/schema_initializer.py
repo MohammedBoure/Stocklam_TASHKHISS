@@ -37,6 +37,7 @@ _ALL_PERMISSIONS = [
     "tab_data_locations",
     "tab_data_waste_reasons",
     "tab_data_exit_locations",
+    "tab_data_dci",
 
     # --- تبويبات المشتريات (Procurement) ---
     "tab_proc_po",
@@ -131,6 +132,13 @@ SCHEMA_QUERIES = [
     """CREATE TABLE IF NOT EXISTS Product_Families (
         Family_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Family_Name VARCHAR(100) NOT NULL UNIQUE,
+        Deleted_At DATETIME NULL
+    );""",
+
+    """CREATE TABLE IF NOT EXISTS DCI (
+        DCI_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        DCI_Name VARCHAR(200) NOT NULL UNIQUE,
+        Description VARCHAR(255) NULL,
         Deleted_At DATETIME NULL
     );""",
 
@@ -241,16 +249,20 @@ SCHEMA_QUERIES = [
         Open_Vial_Stability_Days INT UNSIGNED NULL,
         Manuf_ID INT UNSIGNED NOT NULL,
         Preferred_Automate_ID INT UNSIGNED NULL,
+        DCI_ID INT UNSIGNED NULL,
         Storage_Temp_Req VARCHAR(50) NULL,
         Is_Billable BOOLEAN DEFAULT FALSE,
         Show_In_Alerts BOOLEAN DEFAULT FALSE,
         Deleted_At DATETIME NULL,
         FOREIGN KEY (Family_ID) REFERENCES Product_Families(Family_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Manuf_ID) REFERENCES Manufacturers(Manuf_ID) ON UPDATE CASCADE,
-        FOREIGN KEY (Preferred_Automate_ID) REFERENCES Automates(Automate_ID) ON DELETE SET NULL ON UPDATE CASCADE
+        FOREIGN KEY (Preferred_Automate_ID) REFERENCES Automates(Automate_ID) ON DELETE SET NULL ON UPDATE CASCADE,
+        FOREIGN KEY (DCI_ID) REFERENCES DCI(DCI_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
     """ALTER TABLE Products_Master ADD COLUMN Is_Billable BOOLEAN DEFAULT FALSE;""",
     """ALTER TABLE Products_Master ADD COLUMN Show_In_Alerts BOOLEAN DEFAULT FALSE;""",
+    """ALTER TABLE Products_Master ADD COLUMN DCI_ID INT UNSIGNED NULL;""",
+    """ALTER TABLE Products_Master ADD CONSTRAINT fk_products_dci FOREIGN KEY (DCI_ID) REFERENCES DCI(DCI_ID) ON DELETE SET NULL ON UPDATE CASCADE;""",
 
     """CREATE TABLE IF NOT EXISTS Product_Documents (
         Doc_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

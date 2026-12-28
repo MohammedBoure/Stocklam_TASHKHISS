@@ -39,6 +39,10 @@ def populate_manufacturers(self):
         pass
 
 
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QCompleter
+
+
 def populate_automates(self):
     self.combo_automate.clear()
     self.combo_automate.addItem("⚙️ Automates", None)
@@ -49,3 +53,37 @@ def populate_automates(self):
         _adjust_combo_view_width(self.combo_automate)
     except Exception:
         pass
+
+
+def populate_dcis(self):
+    """Remplit le filtre DCI (recherchable par saisie) sans inclure d'option 'Sans DCI'."""
+    if not hasattr(self, 'combo_dci'):
+        return
+    current_id = self.combo_dci.currentData()
+    current_text = self.combo_dci.lineEdit().text() if self.combo_dci.isEditable() else ""
+    self.combo_dci.blockSignals(True)
+    self.combo_dci.clear()
+    self.combo_dci.addItem("", None)
+    try:
+        if hasattr(self.manager, 'dci'):
+            for d in self.manager.dci.get_all_dcis():
+                self.combo_dci.addItem(d['DCI_Name'], d['DCI_ID'])
+        _adjust_combo_view_width(self.combo_dci)
+    except Exception:
+        pass
+
+    completer = self.combo_dci.completer()
+    if completer is not None:
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+
+    if current_id is not None:
+        idx = self.combo_dci.findData(current_id)
+        if idx >= 0:
+            self.combo_dci.setCurrentIndex(idx)
+    elif current_text:
+        self.combo_dci.setEditText(current_text)
+    else:
+        self.combo_dci.setCurrentIndex(0)
+    self.combo_dci.blockSignals(False)

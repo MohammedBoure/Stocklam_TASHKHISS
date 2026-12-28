@@ -70,13 +70,14 @@ class LocationTypeInputDialog(BaseDialog):
 
 
 class ProductDialog(BaseDialog):
-    def __init__(self, manufacturers, automates, families, packaging_units, parent=None, data=None):
+    def __init__(self, manufacturers, automates, families, packaging_units, parent=None, data=None, dcis=None):
         super().__init__("Données du Produit (Product Master)", parent)
         
         self.manufacturers = manufacturers
         self.automates = automates
         self.families = families
         self.packaging_units = packaging_units
+        self.dcis = list(dcis or [])
         self.data = data
 
         self.adjust_dialog_size()
@@ -116,12 +117,15 @@ class ProductDialog(BaseDialog):
         
         self.family_combo = QComboBox()
         self.manuf_combo = QComboBox()
+        self.dci_combo = QComboBox()
+        self.dci_combo.setToolTip("Dénomination Commune Internationale (optionnelle).")
         
         # --- إضافة Checkbox لـ Is_Billable ---
         self.is_billable_cb = QCheckBox("Ce produit est facturable ?")
         self.is_billable_cb.setToolTip("Cochez si ce produit est facturé au patient/client.")
         
         basic_layout.addRow("Nom du Produit * :", self.name_input)
+        basic_layout.addRow("DCI :", self.dci_combo)
         basic_layout.addRow("Famille * :", self.family_combo)
         basic_layout.addRow("Marque * :", self.manuf_combo)
         basic_layout.addRow("Facturation :", self.is_billable_cb) # الحقل الجديد
@@ -235,6 +239,7 @@ class ProductDialog(BaseDialog):
         self._setup_filterable_combo(self.family_combo, self.families, 'Family_Name', 'Family_ID')
         self._setup_filterable_combo(self.manuf_combo, self.manufacturers, 'Manuf_Name', 'Manuf_ID')
         self._setup_filterable_combo(self.auto_combo, self.automates, 'Automate_Name', 'Automate_ID')
+        self._setup_filterable_combo(self.dci_combo, self.dcis, 'DCI_Name', 'DCI_ID')
 
         unit_names = [u.get('Unit_Name') for u in self.packaging_units] or ["Carton", "Boîte", "Kit", "Test", "Flacon"]
         for combo in [self.order_unit_combo, self.stock_unit_combo, self.usage_unit_combo]:
@@ -268,7 +273,12 @@ class ProductDialog(BaseDialog):
         self.name_input.setText(d.get('Product_Name', ''))
         
         # تعبئة القوائم المنسدلة المرتبطة بـ ID
-        for combo, key in [(self.family_combo, 'Family_ID'), (self.manuf_combo, 'Manuf_ID'), (self.auto_combo, 'Preferred_Automate_ID')]:
+        for combo, key in [
+            (self.family_combo, 'Family_ID'),
+            (self.manuf_combo, 'Manuf_ID'),
+            (self.auto_combo, 'Preferred_Automate_ID'),
+            (self.dci_combo, 'DCI_ID'),
+        ]:
             idx = combo.findData(d.get(key))
             if idx >= 0:
                 combo.setCurrentIndex(idx)
@@ -311,8 +321,12 @@ class ProductDialog(BaseDialog):
             QMessageBox.warning(self, "Erreur", "Le nom du produit est obligatoire.")
             return None
             
+        dci_text = self.dci_combo.currentText().strip()
+        dci_id = self.dci_combo.currentData() if dci_text else None
+
         return {
             "Product_Name": product_name,
+            "DCI_ID": dci_id,
             "Family_ID": self.family_combo.currentData(),
             "Manuf_ID": self.manuf_combo.currentData(),
             "Is_Billable": self.is_billable_cb.isChecked(),  # الحقل الجديد
@@ -837,6 +851,53 @@ class ProductFamilyDialog(BaseDialog):
         return {
             "Family_Name": name,
             "Description": self.desc_input.text().strip() or None
+        }
+
+
+# ---------------------------------------------------------
+# 7b. DCI Dialog
+# ---------------------------------------------------------
+class DCIDialog(BaseDialog):
+    def __init__(self, parent=None, data=None):
+        title = "Modifier la DCI" if data else "Nouvelle DCI"
+        super().__init__(title, parent)
+        self.resize(440, 190)
+        self.data = data
+        self.init_ui()
+
+    def init_ui(self):
+        layout = QFormLayout(self.form_widget)
+        layout.setSpacing(12)
+
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("Ex : Paracétamol, Amoxicilline / Acide clavulanique...")
+        self.name_input.setMinimumHeight(34)
+
+        self.desc_input = QLineEdit()
+        self.desc_input.setPlaceholderText("Description ou remarque (optionnel)")
+        self.desc_input.setMinimumHeight(34)
+
+        layout.addRow("Nom DCI * :", self.name_input)
+        layout.addRow("Description :", self.desc_input)
+
+        if self.data:
+            self.name_input.setText(self.data.get('DCI_Name', '') or '')
+            self.desc_input.setText(self.data.get('Description', '') or '')
+
+    def accept(self):
+        if not self.name_input.text().strip():
+            QMessageBox.warning(self, "Champ requis", "Le nom de la DCI est obligatoire.")
+            self.name_input.setFocus()
+            return
+        super().accept()
+
+    def get_data(self):
+        name = self.name_input.text().strip()
+        if not name:
+            return None
+        return {
+            "DCI_Name": name,
+            "Description": self.desc_input.text().strip() or None,
         }
 
 

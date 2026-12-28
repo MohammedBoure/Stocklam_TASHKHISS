@@ -17,6 +17,7 @@ from .stock_movement_log_manager import StockMovementLogManager
 from .statistics_manager import StatisticsManager
 from .printer_manager import PrinterManager
 from .product_family_manager import ProductFamilyManager
+from .dci_manager import DCIManager
 from .packaging_unit_manager import PackagingUnitManager
 from .user_manager import UserManager
 from .external_partners_manager import ExternalPartnersManager
@@ -38,6 +39,7 @@ class LabDataManager:
         self.waste_reasons = WasteReasonManager(db_instance)
         self.exit_locations = ExitLocationManager(db_instance)
         self.families = ProductFamilyManager(db_instance)      
+        self.dci = DCIManager(db_instance)
         self.packaging_units = PackagingUnitManager(db_instance) 
         
         # 2. Product/Document Managers

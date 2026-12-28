@@ -912,6 +912,8 @@ class InventoryBatchManager:
                         
                         P.Manuf_ID,
                         P.Preferred_Automate_ID,
+                        P.DCI_ID,
+                        D.DCI_Name,
                         P.Minimum_Stock_Level,       
                         P.Alert_Before_Expiry_Days,
                         B.Lot_Number,
@@ -954,6 +956,8 @@ class InventoryBatchManager:
                         Manufacturers M ON P.Manuf_ID = M.Manuf_ID
                     LEFT JOIN 
                         Automates A ON P.Preferred_Automate_ID = A.Automate_ID
+                    LEFT JOIN
+                        DCI D ON P.DCI_ID = D.DCI_ID
                     LEFT JOIN 
                         Locations L ON B.Location_ID = L.Location_ID
                     

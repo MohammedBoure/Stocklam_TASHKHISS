@@ -521,6 +521,8 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.tab_products, "Produits")
             if hasattr(self.data_manager, 'families') and self.has_permission("tab_data_families"): 
                 widget.tabs.addTab(widget.tab_families, "Familles")
+            if hasattr(self.data_manager, 'dci') and self.has_permission("tab_data_dci"):
+                widget.tabs.addTab(widget.tab_dci, "DCI")
             if hasattr(self.data_manager, 'packaging_units') and self.has_permission("tab_data_units"): 
                 widget.tabs.addTab(widget.tab_units, "Unités (Pkg)")
             if hasattr(self.data_manager, 'suppliers') and self.has_permission("tab_data_suppliers"): 

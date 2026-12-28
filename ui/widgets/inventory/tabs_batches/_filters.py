@@ -65,6 +65,17 @@ def apply_filters_local(self):
         automate_id  = self.combo_automate.currentData()
         status_idx   = self.combo_status.currentIndex()
 
+        dci_id = None
+        dci_text = ""
+        if hasattr(self, 'combo_dci'):
+            raw_dci = self.combo_dci.lineEdit().text().strip() if self.combo_dci.isEditable() else ""
+            dci_text = raw_dci.lower()
+            if raw_dci:
+                from PySide6.QtCore import Qt
+                matched_idx = self.combo_dci.findText(raw_dci, Qt.MatchFixedString)
+                if matched_idx > 0:
+                    dci_id = self.combo_dci.itemData(matched_idx)
+
         use_exp_date  = self.chk_date_filter.isChecked()
         exp_from      = self.date_from.date().toPython()
         exp_to        = self.date_to.date().toPython()
@@ -96,6 +107,7 @@ def apply_filters_local(self):
                 bc_man = str(row.get('Barcode', '')).lower()
                 full   = (
                     f"{row.get('Product_Name', '')} "
+                    f"{row.get('DCI_Name') or ''} "
                     f"{row.get('Lot_Number', '')} "
                     f"{bc_int} {bc_man} "
                     f"{row.get('PO_ID', '')}"
@@ -108,6 +120,12 @@ def apply_filters_local(self):
             if family_id   and row.get('Family_ID')              != family_id:   continue
             if manuf_id    and row.get('Manuf_ID')               != manuf_id:    continue
             if automate_id and row.get('Preferred_Automate_ID')  != automate_id: continue
+            if dci_id is not None:
+                if row.get('DCI_ID') != dci_id:
+                    continue
+            elif dci_text:
+                if dci_text not in str(row.get('DCI_Name') or '').lower():
+                    continue
 
             # --- فلتر الحالة المتقدمة (Seuil / Périmés / Bientôt Exp.) ---
             min_threshold = float(row.get('Minimum_Stock_Level') or 5)
@@ -246,6 +264,12 @@ def toggle_entry_filter(self, state):
 
 def reset_filters(self):
     self.search_input.clear()
+    if hasattr(self, 'combo_dci'):
+        self.combo_dci.blockSignals(True)
+        self.combo_dci.setCurrentIndex(0)
+        if self.combo_dci.isEditable():
+            self.combo_dci.lineEdit().clear()
+        self.combo_dci.blockSignals(False)
     self.loc_filter.setCurrentIndex(0)
     self.combo_family.setCurrentIndex(0)
     self.combo_manuf.setCurrentIndex(0)

@@ -319,6 +319,7 @@ class BatchDetailsDialog(BaseDialog):
         layout_basic = QFormLayout(grp_basic)
         
         add_row(layout_basic, "Produit", self.batch.get('Product_Name', '---'), True, "#2c3e50")
+        add_row(layout_basic, "DCI", self.batch.get('DCI_Name') or '---')
         add_row(layout_basic, "Marque", self.batch.get('Manuf_Name') or self.batch.get('Brand_Name', '---'))
         add_row(layout_basic, "Code-Barres", self.batch.get('Internal_Barcode') or self.batch.get('Barcode', '---'))
         main_layout.addWidget(grp_basic)

@@ -33,6 +33,7 @@ SYSTEM_PERMISSIONS = {
             "nav_data": "Accès aux Données de base",
             "tab_data_products": "Produits",
             "tab_data_families": "Familles",
+            "tab_data_dci": "DCI",
             "tab_data_units": "Unités (Pkg)",
             "tab_data_suppliers": "Fournisseurs",
             "tab_data_manufacturers": "Fabricants",

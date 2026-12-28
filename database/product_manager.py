@@ -33,9 +33,9 @@ class ProductManager:
                      Ordering_Unit, Stock_Unit, Stock_Qty_Per_Order_Unit, 
                      Usage_Unit, Usage_Qty_Per_Stock_Unit, 
                      Minimum_Stock_Level, Alert_Before_Expiry_Days, 
-                     Manuf_ID, Preferred_Automate_ID, Storage_Temp_Req,
+                     Manuf_ID, Preferred_Automate_ID, DCI_ID, Storage_Temp_Req,
                      Open_Vial_Stability_Days, Is_Billable, Show_In_Alerts)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """
                 
                 if 'Product_Name' not in product_data or 'Family_ID' not in product_data or 'Manuf_ID' not in product_data:
@@ -57,6 +57,7 @@ class ProductManager:
                     product_data.get('Alert_Before_Expiry_Days', 30),
                     product_data['Manuf_ID'],
                     product_data.get('Preferred_Automate_ID'),
+                    product_data.get('DCI_ID'),
                     product_data.get('Storage_Temp_Req'),
                     product_data.get('Open_Vial_Stability_Days', 0),
                     product_data.get('Is_Billable', False),
@@ -128,6 +129,7 @@ class ProductManager:
                     'Alert_Before_Expiry_Days': 'Alert_Before_Expiry_Days',
                     'Manuf_ID': 'Manuf_ID',
                     'Preferred_Automate_ID': 'Preferred_Automate_ID',
+                    'DCI_ID': 'DCI_ID',
                     'Storage_Temp_Req': 'Storage_Temp_Req',
                     'Open_Vial_Stability_Days': 'Open_Vial_Stability_Days',
                     'Is_Billable': 'Is_Billable',
@@ -168,11 +170,12 @@ class ProductManager:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 query = """
-                    SELECT p.*, m.Manuf_Name, pf.Family_Name, a.Automate_Name
+                    SELECT p.*, m.Manuf_Name, pf.Family_Name, a.Automate_Name, d.DCI_Name
                     FROM Products_Master p
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
                     LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
                     LEFT JOIN Automates a ON p.Preferred_Automate_ID = a.Automate_ID
+                    LEFT JOIN DCI d ON p.DCI_ID = d.DCI_ID
                     WHERE p.Deleted_At IS NULL
                     ORDER BY p.Product_Name
                 """
@@ -187,11 +190,12 @@ class ProductManager:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 query = """
-                    SELECT p.*, pf.Family_Name, m.Manuf_Name, a.Automate_Name
+                    SELECT p.*, pf.Family_Name, m.Manuf_Name, a.Automate_Name, d.DCI_Name
                     FROM Products_Master p
                     LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
                     LEFT JOIN Automates a ON p.Preferred_Automate_ID = a.Automate_ID
+                    LEFT JOIN DCI d ON p.DCI_ID = d.DCI_ID
                     WHERE p.Product_ID = %s
                 """
                 cursor.execute(query, (product_id,))
@@ -229,23 +233,25 @@ class ProductManager:
                 cursor = conn.cursor(dictionary=True)
                 params = []
                 query = """
-                    SELECT p.*, m.Manuf_Name, pf.Family_Name, a.Automate_Name
+                    SELECT p.*, m.Manuf_Name, pf.Family_Name, a.Automate_Name, d.DCI_Name
                     FROM Products_Master p
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
                     LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
                     LEFT JOIN Automates a ON p.Preferred_Automate_ID = a.Automate_ID
+                    LEFT JOIN DCI d ON p.DCI_ID = d.DCI_ID
                     WHERE p.Deleted_At IS NULL 
                     AND (
                         p.Product_Name LIKE %s OR 
                         p.Barcode LIKE %s OR 
                         p.Manuf_Cat_No LIKE %s OR
                         pf.Family_Name LIKE %s OR
-                        a.Automate_Name LIKE %s
+                        a.Automate_Name LIKE %s OR
+                        d.DCI_Name LIKE %s
                     )
                     ORDER BY p.Product_Name
                 """
                 term = f"%{search_term}%"
-                params.extend([term, term, term, term, term])
+                params.extend([term, term, term, term, term, term])
                 if limit:
                     try:
                         limit_value = max(1, min(int(limit), 500))

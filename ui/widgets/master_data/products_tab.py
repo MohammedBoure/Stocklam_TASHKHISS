@@ -25,7 +25,7 @@ class ProductsTab(QWidget):
         # --- Barre d'outils ---
         toolbar = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("🔍 Rechercher un produit (Nom, Famille, Marque, Unité...)")
+        self.search_input.setPlaceholderText("🔍 Rechercher un produit (Nom, DCI, Famille, Marque, Unité...)")
         self.search_input.setMinimumHeight(35)
         self.search_input.textChanged.connect(self.load_products_data)
 
@@ -48,14 +48,15 @@ class ProductsTab(QWidget):
         columns = [
             "ID",                  # 0 - مخفية
             "Nom du Produit",      # 1
-            "Famille",             # 2
-            "Marque",              # 3
-            "Unité Stock",         # 4
-            "Unité Commande",      # 5
-            "Seuil Min",           # 6
-            "Température",         # 7
-            "Automate Préféré",    # 8
-            "Alertes (🔔)"        # 9
+            "DCI",                 # 2
+            "Famille",             # 3
+            "Marque",              # 4
+            "Unité Stock",         # 5
+            "Unité Commande",      # 6
+            "Seuil Min",           # 7
+            "Température",         # 8
+            "Automate Préféré",    # 9
+            "Alertes (🔔)"        # 10
         ]
         self.table.setColumnCount(len(columns))
         self.table.setHorizontalHeaderLabels(columns)
@@ -130,35 +131,38 @@ class ProductsTab(QWidget):
                 # 1. Nom du Produit
                 self.table.setItem(row_idx, 1, self._create_centered_item(product['Product_Name']))
                 
-                # 2. Famille
-                self.table.setItem(row_idx, 2, self._create_centered_item(product.get('Family_Name', '---')))
+                # 2. DCI
+                self.table.setItem(row_idx, 2, self._create_centered_item(product.get('DCI_Name') or '---'))
                 
-                # 3. Marque
-                self.table.setItem(row_idx, 3, self._create_centered_item(product.get('Manuf_Name', '---')))
+                # 3. Famille
+                self.table.setItem(row_idx, 3, self._create_centered_item(product.get('Family_Name', '---')))
                 
-                # 4. Unité Stock
-                self.table.setItem(row_idx, 4, self._create_centered_item(product.get('Stock_Unit', '---')))
+                # 4. Marque
+                self.table.setItem(row_idx, 4, self._create_centered_item(product.get('Manuf_Name', '---')))
                 
-                # 5. Unité Commande
-                self.table.setItem(row_idx, 5, self._create_centered_item(product.get('Ordering_Unit', '---')))
+                # 5. Unité Stock
+                self.table.setItem(row_idx, 5, self._create_centered_item(product.get('Stock_Unit', '---')))
                 
-                # 6. Seuil Min
+                # 6. Unité Commande
+                self.table.setItem(row_idx, 6, self._create_centered_item(product.get('Ordering_Unit', '---')))
+                
+                # 7. Seuil Min
                 min_stock = product.get('Minimum_Stock_Level', 0)
-                self.table.setItem(row_idx, 6, self._create_centered_item(min_stock, is_numeric=True))
+                self.table.setItem(row_idx, 7, self._create_centered_item(min_stock, is_numeric=True))
                 
-                # 7. Température
+                # 8. Température
                 temp = product.get('Storage_Temp_Req', '')
-                self.table.setItem(row_idx, 7, self._create_centered_item(temp if temp else 'Ambiante'))
+                self.table.setItem(row_idx, 8, self._create_centered_item(temp if temp else 'Ambiante'))
                 
-                # 8. Automate Préféré ← مصحح هنا
+                # 9. Automate Préféré ← مصحح هنا
                 preferred_id = product.get('Preferred_Automate_ID')
                 automate_name = all_automates.get(preferred_id, 'Aucun') if preferred_id else 'Aucun'
-                self.table.setItem(row_idx, 8, self._create_centered_item(automate_name))
+                self.table.setItem(row_idx, 9, self._create_centered_item(automate_name))
                 
-                # 9. Alertes
+                # 10. Alertes
                 show_alerts = product.get('Show_In_Alerts', False)
                 alert_text = "🔔 Oui" if show_alerts else "🔕 Non"
-                self.table.setItem(row_idx, 9, self._create_centered_item(alert_text))
+                self.table.setItem(row_idx, 10, self._create_centered_item(alert_text))
 
             self.table.setSortingEnabled(True)
             logging.info(f"{len(products)} produits chargés dans le tableau.")
@@ -172,8 +176,9 @@ class ProductsTab(QWidget):
             automates = self.data_manager.automates.get_all_automates()
             families = self.data_manager.families.get_all_families()
             packaging_units = self.data_manager.packaging_units.get_all_units()
+            dcis = self.data_manager.dci.get_all_dcis() if hasattr(self.data_manager, 'dci') else []
             
-            dialog = ProductDialog(manufacturers, automates, families, packaging_units, parent=self)
+            dialog = ProductDialog(manufacturers, automates, families, packaging_units, parent=self, dcis=dcis)
             if dialog.exec():
                 product_data = dialog.get_data()
                 if not product_data:
@@ -205,6 +210,7 @@ class ProductsTab(QWidget):
             automates = self.data_manager.automates.get_all_automates()
             families = self.data_manager.families.get_all_families()
             packaging_units = self.data_manager.packaging_units.get_all_units()
+            dcis = self.data_manager.dci.get_all_dcis() if hasattr(self.data_manager, 'dci') else []
 
             dialog = ProductDialog(
                 manufacturers, 
@@ -212,7 +218,8 @@ class ProductsTab(QWidget):
                 families, 
                 packaging_units, 
                 parent=self, 
-                data=product_data
+                data=product_data,
+                dcis=dcis,
             )
             
             if dialog.exec():

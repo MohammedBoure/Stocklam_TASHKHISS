@@ -10,6 +10,7 @@ from .automates_tab import AutomatesTab
 from .waste_reasons_tab import WasteReasonsTab
 from .exit_locations_tab import ExitLocationsTab
 from .product_families_tab import ProductFamiliesTab
+from .dci_tab import DCITab
 from .packaging_units_tab import PackagingUnitsTab
 from .external_partners_tab import ExternalPartnersTab 
 
@@ -26,6 +27,7 @@ class MasterDataTabs(QWidget):
         # 1. تهيئة الواجهات فقط
         self.tab_products = ProductsTab(self.data_manager)
         self.tab_families = ProductFamiliesTab(self.data_manager)
+        self.tab_dci = DCITab(self.data_manager.dci)
         self.tab_units = PackagingUnitsTab(self.data_manager)
         self.tab_suppliers = SuppliersTab(self.data_manager.suppliers)
         self.tab_manufacturers = ManufacturersTab(self.data_manager.manufacturers)

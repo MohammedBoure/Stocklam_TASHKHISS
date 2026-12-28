@@ -46,6 +46,7 @@ EXPORT_COLUMN_KEYS = {
     13: 'Supplier_Name',
     14: 'PO_ID',
     15: 'Date_Received',
+    17: 'DCI_Name',
 }
 
 
